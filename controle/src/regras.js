@@ -58,10 +58,11 @@ async function gerarFaturas(restauranteId) {
   const regras = await lerRegras();
   const h = hoje();
   const { rows } = await db.query(
-    'SELECT id, inicio, valor, promo_valor, promo_meses FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
+    'SELECT id, inicio, cobrar_desde, valor, promo_valor, promo_meses FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
     restauranteId ? [restauranteId] : []);
   for (const r of rows) {
-    let ref = r.inicio;
+    /* depois de reativado, só cobra a partir de cobrar_desde (os meses em que esteve cancelado não viram fatura) */
+    let ref = r.cobrar_desde && r.cobrar_desde > r.inicio ? r.cobrar_desde : r.inicio;
     for (let i = 0; i < 240; i++) {
       const venc = vencimentoDe(ref, regras.dia_vencimento);
       if (diasEntre(h, venc) > regras.dias_fatura) break;

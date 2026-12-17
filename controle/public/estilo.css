@@ -358,3 +358,11 @@ a.btn { text-decoration: none; }
 .busca-g input { width: 230px; }
 .topo__tit { flex: 1 1 340px; }
 .barra-salvar { position: static; }
+
+/* cancelar restaurante (17/12) */
+.cancel-faixa { margin-top: 12px; display: flex; gap: 12px; align-items: center; background: var(--vermelho-claro); border: 1px solid var(--vermelho-borda); color: var(--vermelho-escuro); border-radius: var(--r); padding: 12px 14px; font-size: 14px; }
+.cancel-faixa svg { width: 20px; height: 20px; flex: none; }
+.cancel-faixa span { color: #7A2A22; }
+.zona-perigo { margin-top: 18px; display: flex; gap: 14px; align-items: center; justify-content: space-between; border: 1px solid var(--vermelho-borda); background: #FFFAFA; border-radius: var(--r); padding: 12px 14px; }
+.zona-perigo b { display: block; font-size: 14px; } .zona-perigo span { color: var(--suave); font-size: 13px; }
+.motivos label input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--vermelho-escuro); flex: none; }

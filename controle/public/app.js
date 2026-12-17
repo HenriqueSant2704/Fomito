@@ -63,7 +63,7 @@ const svg = (k, sw = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 
 let D = null;                    // dados do servidor
 let rota = 'geral';              // geral, restaurantes, comprovantes, lembretes, ajustes ou r-<id> (página do restaurante)
-let filtro = 'todos', busca = '', aba = 'faturas', filtroF = 'todas', compSel = null, gavetaId = null;
+let filtro = 'ativos', busca = '', aba = 'faturas', filtroF = 'todas', compSel = null, gavetaId = null;
 
 /* ---------- conversa com o servidor ---------- */
 async function api(caminho, corpo, metodo) {
@@ -126,7 +126,7 @@ function resumo(r) {
   const venc = fs.filter((f) => f.situacao === 'vencida'), ana = fs.filter((f) => f.situacao === 'em_analise'),
     abe = fs.filter((f) => f.situacao === 'em_aberto'), pagas = fs.filter((f) => f.situacao === 'paga');
   let st, txt, cls;
-  if (!r.ativo) { st = 'desligado'; txt = 'Cobrança desligada'; cls = 'p-desligado'; }
+  if (!r.ativo) { st = 'cancelado'; txt = 'Cancelado'; cls = 'p-cancelada'; }
   else if (venc.length) { st = 'vencida'; txt = venc.length > 1 ? venc.length + ' vencidas' : 'Vencida'; cls = 'p-vencida'; }
   else if (ana.length) { st = 'analise'; txt = 'Em análise'; cls = 'p-analise'; }
   else { st = 'dia'; txt = abe.length ? 'Em aberto' : 'Em dia'; cls = abe.length ? 'p-aberto' : 'p-dia'; }
@@ -249,22 +249,22 @@ T.geral = () => {
 
 T.restaurantes = () => {
   const lista = D.restaurantes.map((r) => ({ r, ...resumo(r) }));
-  const ok = (t, k) => k === 'todos' || t.st === k;
+  const ok = (t, k) => k === 'ativos' ? t.r.ativo : k === 'cancelado' ? !t.r.ativo : t.r.ativo && t.st === k;
   const cont = (k) => lista.filter((t) => ok(t, k)).length;
   const b = busca.trim().toLowerCase();
   const fil = lista.filter((t) => ok(t, filtro) && (!b || (t.r.nome + ' ' + t.r.cidade + ' ' + t.r.responsavel).toLowerCase().includes(b)));
-  const ch = [['todos', 'Todos'], ['dia', 'Em dia'], ['analise', 'Em análise'], ['vencida', 'Vencidos'], ['desligado', 'Desligados']].filter(([k]) => k !== 'desligado' || cont(k));
+  const ch = [['ativos', 'Ativos'], ['dia', 'Em dia'], ['analise', 'Em análise'], ['vencida', 'Vencidos'], ['cancelado', 'Cancelados']];
   const ms = []; let m = D.hoje.slice(0, 7); for (let i = 0; i < 6; i++) { ms.unshift(m); m = antRef(m); }
   const pontos = (r) => `<div class="meses6">${ms.map((rf) => { const f = r.faturas.find((x) => x.referencia === rf); return `<i class="${f ? f.situacao : ''}" title="${nomeRef(rf)}: ${f ? SIT[f.situacao].txt : 'sem fatura'}"></i>`; }).join('')}</div>`;
   return `<div class="ferr"><div class="chips">${ch.map(([k, n]) => `<button class="chip ${filtro === k ? 'ativo' : ''}" data-filtro="${k}">${n}<span>${cont(k)}</span></button>`).join('')}</div>
   <div class="dir"><input class="campo-busca" id="busca" placeholder="Buscar por nome, cidade ou responsável" value="${esc(busca)}"><button class="btn pri" id="novo">${svg('mais', 2.2)}Novo restaurante</button></div></div>
   <div class="cartao" style="overflow:hidden"><table class="stack"><thead><tr><th>Restaurante</th><th class="num">Mensalidade</th><th>Últimos 6 meses</th><th>Situação</th><th>Próximo vencimento</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
-  ${fil.map((t) => `<tr class="clic ${t.r.ativo ? '' : 'desligado'}" data-ir="r-${t.r.id}"><td><div class="nome">${av(t.r)}<div><b>${esc(t.r.nome)}</b><span>${esc([t.r.cidade, t.r.responsavel].filter(Boolean).join(' · '))}</span></div></div></td>
+  ${fil.map((t) => `<tr class="clic" data-ir="r-${t.r.id}"><td><div class="nome">${av(t.r)}<div><b>${esc(t.r.nome)}</b><span>${esc([t.r.cidade, t.r.responsavel].filter(Boolean).join(' · '))}</span></div></div></td>
    <td class="num"><b>${brl(valorAtual(t.r))}</b>${naPromo(t.r) ? `<br><span class="tag promo">promoção até ${curtoRef(fimPromo(t.r)).toLowerCase()}/${fimPromo(t.r).slice(2, 4)}</span>` : ''}</td>
    <td>${pontos(t.r)}</td><td><span class="pill ${t.cls}">${esc(t.txt)}</span></td>
    <td>${t.prox ? br(t.prox.vencimento) + (falta(t.prox) ? '<br>' + falta(t.prox) : '') : '<span class="fraco">—</span>'}</td>
    <td class="num">${t.devendo ? `<b style="color:${t.venc.length ? 'var(--vermelho-escuro)' : 'inherit'}">${brl(t.devendo)}</b>` : '<span class="fraco">—</span>'}</td>
-   <td>${svg('seta').replace('<svg', '<svg class="seta"')}</td></tr>`).join('') || `<tr><td colspan="7" class="vazio">${D.restaurantes.length ? 'Nenhum restaurante com esse filtro.' : 'Nenhum restaurante cadastrado ainda.'}</td></tr>`}
+   <td>${svg('seta').replace('<svg', '<svg class="seta"')}</td></tr>`).join('') || `<tr><td colspan="7" class="vazio">${D.restaurantes.length ? (filtro === 'cancelado' ? 'Nenhum restaurante cancelado.' : 'Nenhum restaurante com esse filtro.') : 'Nenhum restaurante cadastrado ainda.'}</td></tr>`}
   </tbody></table></div>`;
 };
 
@@ -277,6 +277,7 @@ T.rest = (r) => {
   const cont = (k) => todasR.filter(FILT[k]).length;
   const pa = proximaAuto(r);
   const ev = eventos(todasR, false);
+  if (r.cancelado_em) ev.unshift({ em: r.cancelado_em, c: 'vermelho', i: 'cancel', t: 'Restaurante cancelado', s: `${r.cancelado_motivo} · por ${r.cancelado_por}` });
   const meta = [[r.cidade, 'local'], [r.responsavel, 'pessoa'], [r.whatsapp, 'tel'], ['Cliente desde ' + nomeRef(r.inicio), 'cal']].filter(([v]) => v);
   let corpo = '';
   if (aba === 'faturas') {
@@ -298,7 +299,8 @@ T.rest = (r) => {
      <div class="cartao secao"><div class="secao__cab"><h2>Dados do restaurante</h2><div class="dir"><button class="btn peq" data-editar="${r.id}">${svg('editar')}Editar</button></div></div>
       <dl class="dl"><dt>Nome</dt><dd>${esc(r.nome)}</dd><dt>Cidade</dt><dd>${esc(r.cidade) || '—'}</dd><dt>Responsável</dt><dd>${esc(r.responsavel) || '—'}</dd><dt>WhatsApp</dt><dd>${esc(r.whatsapp) || '—'}</dd>
       <dt>Mensalidade normal</dt><dd>${brl(r.valor)}</dd><dt>Promoção</dt><dd>${fim ? esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio)) : 'Sem promoção'}</dd>
-      <dt>Primeira mensalidade</dt><dd>${nomeRef(r.inicio)}</dd><dt>Cobrança</dt><dd>${r.ativo ? '<span class="pill p-dia">Ligada</span>' : '<span class="pill p-desligado">Desligada</span>'}</dd></dl></div>
+      <dt>Primeira mensalidade</dt><dd>${nomeRef(r.inicio)}</dd><dt>Situação</dt><dd>${r.ativo ? '<span class="pill p-dia">Ativo</span>' : `<span class="pill p-cancelada">Cancelado</span> <span class="fraco">desde ${br(dia(r.cancelado_em))}</span>`}</dd></dl>
+      <div class="zona-perigo">${r.ativo ? `<div><b>Cancelar restaurante</b><span>Para de gerar faturas. O que ele já pagou continua guardado.</span></div><button class="btn nao peq" data-cancrest="${r.id}">Cancelar restaurante</button>` : `<div><b>Reativar restaurante</b><span>Volta a gerar as faturas a partir do mês que vocês escolherem.</span></div><button class="btn pri peq" data-reatrest="${r.id}">Reativar</button>`}</div></div>
      <div class="cartao secao"><div class="secao__cab"><h2>Ligação com o sistema do restaurante</h2></div>
       <div class="chave-box"><span class="ico ${r.chave_fim ? 'verde' : 'vermelho'}">${svg('chave')}</span><div style="flex:1"><b>${r.chave_fim ? 'Chave em uso' : 'Sem chave'}</b><br>${r.chave_fim ? `<code>fmt_…${esc(r.chave_fim)}</code>` : '<span class="fraco">Gere uma chave para ligar</span>'}</div><button class="btn peq" data-chave="${r.id}">Gerar chave nova</button></div>
       <p class="suave" style="font-size:14px;margin:14px 0 0">A chave fica nas configurações da hospedagem do restaurante (no Render, em Environment, como <b>CONTROLE_CHAVE</b>, junto com <b>CONTROLE_URL</b>). É com ela que a página Mensalidade do painel do restaurante busca as faturas e manda os comprovantes.</p>
@@ -309,11 +311,12 @@ T.rest = (r) => {
   <div class="cartao perfil">${av(r, true)}
    <div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>${esc(r.nome)}</h1><span class="pill ${s.cls}">${esc(s.txt)}</span></div>
     <div class="perfil__meta">${meta.map(([v, i]) => `<span>${svg(i)}${esc(v)}</span>`).join('')}</div></div>
-   <div class="perfil__acoes">${numeroZap(r) ? `<a class="btn zap" href="https://wa.me/${numeroZap(r)}" target="_blank" rel="noopener">${svg('zap')}WhatsApp</a>` : ''}<button class="btn" data-editar="${r.id}">${svg('editar')}Editar</button><button class="btn pri" data-lancar="${r.id}">${svg('mais', 2.2)}Lançar fatura</button></div>
+   <div class="perfil__acoes">${numeroZap(r) ? `<a class="btn zap" href="https://wa.me/${numeroZap(r)}" target="_blank" rel="noopener">${svg('zap')}WhatsApp</a>` : ''}<button class="btn" data-editar="${r.id}">${svg('editar')}Editar</button>${r.ativo ? `<button class="btn nao" data-cancrest="${r.id}">Cancelar</button>` : ''}<button class="btn pri" data-lancar="${r.id}">${svg('mais', 2.2)}Lançar fatura</button></div>
   </div>
+  ${r.ativo ? '' : `<div class="cancel-faixa">${svg('cancel')}<div style="flex:1"><b>Restaurante cancelado em ${br(dia(r.cancelado_em))}</b> por ${esc(r.cancelado_por)}: ${esc(r.cancelado_motivo)}.<br><span>Não gera mais faturas. ${s.venc.length ? `Ainda ${s.venc.length === 1 ? 'tem 1 fatura vencida' : 'tem ' + s.venc.length + ' faturas vencidas'} (${brl(s.devendo)}) para receber.` : 'O que ele já pagou continua guardado aqui.'}</span></div><button class="btn pri peq" data-reatrest="${r.id}">Reativar</button></div>`}
   ${fim ? `<div class="promo-faixa">${svg('presente')}<span>${naPromo(r) ? '<b>Em promoção:</b> ' : '<b>Promoção encerrada:</b> '}${esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio))}.</span></div>` : ''}
   <div class="metricas" style="margin-top:18px">
-   <div class="cartao metrica"><div class="metrica__top"><span class="ico roxo">${svg('carteira')}</span>Mensalidade agora</div><div class="metrica__v num">${brl(valorAtual(r))}</div><div class="metrica__s">${naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + D.regras.dia_vencimento}</div></div>
+   <div class="cartao metrica"><div class="metrica__top"><span class="ico roxo">${svg('carteira')}</span>Mensalidade agora</div><div class="metrica__v num">${brl(valorAtual(r))}</div><div class="metrica__s">${!r.ativo ? 'cancelado, não gera mais faturas' : naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + D.regras.dia_vencimento}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico verde">${svg('ok', 2.2)}</span>Total recebido</div><div class="metrica__v num">${brl(s.recebido)}</div><div class="metrica__s">${s.pagas.length ? plural(s.pagas.length, 'mensalidade paga', 'mensalidades pagas') : 'Nenhuma paga ainda'}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico ${s.venc.length ? 'vermelho' : 'laranja'}">${svg('receber')}</span>Em aberto</div><div class="metrica__v num" style="${s.venc.length ? 'color:var(--vermelho-escuro)' : ''}">${brl(s.devendo)}</div><div class="metrica__s">${s.venc.length ? plural(s.venc.length, 'vencida', 'vencidas') + (s.abe.length ? ' e ' + plural(s.abe.length, 'a vencer', 'a vencer') : '') : s.abe.length ? plural(s.abe.length, 'fatura a vencer', 'faturas a vencer') : 'Nada em aberto'}${s.ana.length ? ' · ' + s.ana.length + ' em análise' : ''}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico azul">${svg('alvo')}</span>Pontualidade</div><div class="metrica__v num">${s.pontual == null ? '—' : s.pontual + '%'}</div><div class="metrica__s">${s.pontual == null ? 'Sem pagamentos ainda' : 'das mensalidades pagas até o vencimento'}</div></div>
@@ -487,7 +490,7 @@ function formFatura(rid, fid, refQuer) {
     return;
   }
   abrir(`${cab('Lançar fatura', 'Criar a mensalidade de um mês à mão, sem esperar a cobrança automática')}
-  <div class="campos"><div class="inteiro"><label class="rot" for="ffRest">Restaurante</label><select class="campo" id="ffRest">${D.restaurantes.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+  <div class="campos"><div class="inteiro"><label class="rot" for="ffRest">Restaurante</label><select class="campo" id="ffRest">${D.restaurantes.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(x.nome)}${x.ativo ? '' : ' (cancelado)'}</option>`).join('')}</select></div>
    <div><label class="rot" for="ffRef">Mês da fatura</label><select class="campo" id="ffRef"></select></div>
    <div><label class="rot" for="ffVal">Valor</label><input class="campo" id="ffVal" inputmode="decimal"></div>
    <div><label class="rot" for="ffVenc">Vencimento</label><input class="campo" type="date" id="ffVenc"></div>
@@ -547,6 +550,32 @@ function cancelarFat(id) {
   ${escolhas(MOTIVOS_CANC, 'Escreva o motivo (só vocês veem)')}
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn nao" id="confCanc" data-id="${f.id}">Cancelar fatura</button></div>`);
 }
+const MOTIVOS_REST = ['Parou de usar o Fomito', 'Fechou o restaurante', 'Trocou de sistema', 'Não pagou as mensalidades'];
+function cancelarRest(id) {
+  const r = acharR(id), s = resumo(r);
+  const aVencer = s.abe, vencidas = s.venc;
+  abrir(`${cab('Cancelar restaurante', esc(r.nome))}
+  <p class="suave" style="margin:6px 0 0">Ele sai dos ativos, vai para Cancelados e <b>não gera mais faturas</b>. Nada é apagado: dá para reativar depois.</p>
+  <div class="dados" style="margin:14px 0 4px">
+   <div><span>Continua guardado</span><b>${brl(s.recebido)}</b><small>${plural(s.pagas.length, 'mensalidade paga', 'mensalidades pagas')}${s.ana.length ? ' · ' + s.ana.length + ' em análise' : ''}</small></div>
+   <div><span>Cancelada junto</span><b>${aVencer.length ? brl(aVencer.reduce((t, f) => t + f.valor, 0)) : '—'}</b><small>${aVencer.length ? plural(aVencer.length, 'fatura que ainda não venceu', 'faturas que ainda não venceram') : 'nenhuma fatura a vencer'}</small></div>
+  </div>
+  ${vencidas.length ? `<div class="motivos" style="margin-top:10px"><label><input type="checkbox" id="crVenc">Cancelar também ${vencidas.length === 1 ? 'a fatura vencida' : 'as ' + vencidas.length + ' faturas vencidas'} (${brl(vencidas.reduce((t, f) => t + f.valor, 0))}). Se não marcar, ${vencidas.length === 1 ? 'ela continua' : 'elas continuam'} para receber.</label></div>` : ''}
+  <label class="rot" style="margin-top:14px">Motivo</label>
+  ${escolhas(MOTIVOS_REST, 'Escreva o motivo (só vocês veem)')}
+  <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn nao" id="confCancRest" data-id="${r.id}">Cancelar restaurante</button></div>`);
+}
+function reativarRest(id) {
+  const r = acharR(id);
+  let m = D.hoje.slice(0, 7); if (vencDe(m) < D.hoje) m = proxRef(m);
+  const ops = []; for (let i = 0; i < 12; i++) { ops.push(m); m = proxRef(m); }
+  abrir(`${cab('Reativar restaurante', esc(r.nome))}
+  <p class="suave" style="margin:6px 0 0">Volta para os ativos e as faturas voltam a ser criadas sozinhas. Os meses em que ficou cancelado não viram fatura.</p>
+  <label class="rot" for="raDesde">Primeira fatura depois de reativar</label>
+  <select class="campo" id="raDesde">${ops.map((o) => `<option value="${o}">${nomeRef(o)} (vence ${br(vencDe(o))}, ${brl(valorDoMes(r, o))})</option>`).join('')}</select>
+  <div class="erro" id="raErro"></div>
+  <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn pri" id="confReat" data-id="${r.id}">Reativar</button></div>`);
+}
 function lembrar(id) {
   const f = acharF(id), link = linkZap(f.r, f);
   abrir(`${cab('Lembrar ' + esc(f.r.nome), f.r.whatsapp ? 'WhatsApp ' + esc(f.r.whatsapp) : 'Sem WhatsApp cadastrado')}
@@ -569,7 +598,7 @@ function formRest(id) {
   <div><label class="rot" for="fPromoVal">Promoção: valor nos primeiros meses</label><input class="campo" id="fPromoVal" inputmode="decimal" placeholder="Sem promoção" value="${r.promo_valor > 0 ? dinheiro(r.promo_valor) : ''}"></div>
   <div><label class="rot" for="fPromoMes">Por quantos meses</label><select class="campo" id="fPromoMes">${[1, 2, 3, 4, 5, 6, 9, 12].map((n) => `<option value="${n}" ${n === (r.promo_meses || 3) ? 'selected' : ''}>${n === 1 ? 'Só o primeiro mês' : 'Os ' + n + ' primeiros meses'}</option>`).join('')}</select></div></div>
   <div class="aviso lj" id="fPromoTxt" style="display:none"></div>
-  ${id ? `<div class="motivos" style="margin-top:14px"><label><input type="checkbox" id="fAtivo" ${r.ativo ? 'checked' : ''}>Cobrança ligada (desligue se o restaurante parou de usar o Fomito)</label></div><p class="fraco" style="margin:8px 0 0">Mudar o valor ou a promoção muda as faturas automáticas em aberto e as próximas. As pagas, as em análise e as lançadas à mão ficam como estão.</p>` : ''}
+  ${id ? `<p class="fraco" style="margin:12px 0 0">Mudar o valor ou a promoção muda as faturas automáticas em aberto e as próximas. As pagas, as em análise e as lançadas à mão ficam como estão.</p>` : ''}
   <div class="erro" id="fErro"></div>
   <div class="pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="salvarRest" data-id="${id || ''}">Salvar</button></div>`);
   previaPromo();
@@ -591,7 +620,7 @@ async function fazer(botao, fn) {
 function ir(r) { if (location.hash.slice(1) === r) { aplicarRota(); return; } location.hash = r; }
 
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ir],[data-filtro],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-tag],[data-lancar],[data-editfat],[data-cancfat],#novo,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
+  const b = e.target.closest('[data-ir],[data-filtro],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-tag],[data-lancar],[data-editfat],[data-cancfat],[data-cancrest],[data-reatrest],#confCancRest,#confReat,#novo,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
   if (!$('#buscaG')?.contains(e.target) && !e.target.closest('#buscaRes')) $('#buscaRes')?.classList.add('oculto');
   if (!b || !D) return;
   const d = b.dataset;
@@ -610,6 +639,8 @@ document.addEventListener('click', (e) => {
   if (d.lancar != null) return formFatura(+d.lancar || (rota.startsWith('r-') ? +rota.slice(2) : 0), 0, d.ref);
   if (d.editfat) return formFatura(0, d.editfat);
   if (d.cancfat) return cancelarFat(d.cancfat);
+  if (d.cancrest) return cancelarRest(d.cancrest);
+  if (d.reatrest) return reativarRest(d.reatrest);
   if (d.tag) { const t = $('#aTexto'), p = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, p) + d.tag + t.value.slice(p); t.focus(); previa(); return; }
   if (b.id === 'novo') return formRest(0);
   if (b.id === 'sair') return fazer(b, async () => { await api('/sair', {}); D = null; fecharGaveta(); telaEntrar(); });
@@ -626,6 +657,13 @@ document.addEventListener('click', (e) => {
   if (b.id === 'confCanc') {
     const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
     return fazer(b, async () => { await api(`/faturas/${d.id}/cancelar`, { motivo: mot }); fechar(); await carregar(); toast('Fatura cancelada. Ela sumiu da página do restaurante.'); });
+  }
+  if (b.id === 'confCancRest') {
+    const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
+    return fazer(b, async () => { const j = await api(`/restaurantes/${d.id}/cancelar`, { motivo: mot, cancelar_vencidas: !!$('#crVenc')?.checked }); fechar(); await carregar(); toast('Restaurante cancelado. Não gera mais faturas' + (j.faturas_canceladas ? ` (${plural(j.faturas_canceladas, 'fatura cancelada', 'faturas canceladas')} junto).` : '.')); });
+  }
+  if (b.id === 'confReat') {
+    return fazer(b, async () => { try { await api(`/restaurantes/${d.id}/reativar`, { desde: $('#raDesde').value }); fechar(); await carregar(); toast('Restaurante reativado.'); } catch (err) { $('#raErro').textContent = err.message; } });
   }
   if (b.id === 'envLemb') {
     const f = acharF(d.id), janela = window.open(linkZap(f.r, f), '_blank', 'noopener');
@@ -648,7 +686,7 @@ document.addEventListener('click', (e) => {
     });
   }
   if (b.id === 'salvarRest') {
-    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value, ativo: $('#fAtivo') ? $('#fAtivo').checked : true };
+    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value };
     return fazer(b, async () => {
       try {
         if (d.id) { await api(`/restaurantes/${d.id}`, corpo, 'PUT'); fechar(); await carregar(); toast('Dados salvos.'); }

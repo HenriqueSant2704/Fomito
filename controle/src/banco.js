@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS restaurantes (
 -- Promoção (16/12): nos primeiros "promo_meses" meses (contando da primeira mensalidade) a fatura sai com "promo_valor"
 ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS promo_valor NUMERIC(10,2);
 ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS promo_meses INT NOT NULL DEFAULT 0;
+-- Cancelar restaurante (17/12): para de gerar faturas; o que já foi pago fica. cobrar_desde = de onde a cobrança volta ao reativar
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_em TIMESTAMPTZ;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_por TEXT;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_motivo TEXT;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cobrar_desde TEXT;
 CREATE TABLE IF NOT EXISTS faturas (
   id SERIAL PRIMARY KEY,
   restaurante_id INT NOT NULL REFERENCES restaurantes(id) ON DELETE CASCADE,
@@ -77,6 +82,7 @@ ALTER TABLE faturas ADD COLUMN IF NOT EXISTS nota TEXT;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_em TIMESTAMPTZ;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_por TEXT;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_motivo TEXT;
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_junto BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE faturas DROP CONSTRAINT IF EXISTS faturas_estado_check;
 ALTER TABLE faturas ADD CONSTRAINT faturas_estado_check CHECK (estado IN ('aberta','analise','paga','cancelada'));
 CREATE TABLE IF NOT EXISTS recusas (
