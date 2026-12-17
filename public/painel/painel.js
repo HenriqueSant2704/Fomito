@@ -1721,11 +1721,7 @@ function textoCupomTeste(pedido, imp) {
 }
 /** Manda a notinha de teste para a impressora (mesma área de impressão que o painel já usa) */
 function imprimirCupomTeste() {
-  const texto = textoCupomTeste(pedidoDoTeste(), rascunho.impressao);
-  let area = document.getElementById("areaImpressao");
-  if (!area) { area = document.createElement("pre"); area.id = "areaImpressao"; document.body.appendChild(area); }
-  area.textContent = texto;
-  try { window.print(); } catch { /* alguns ambientes bloqueiam a janela de impressão */ }
+  alertas.imprimirTexto(textoCupomTeste(pedidoDoTeste(), rascunho.impressao)); // mesma impressão das notinhas (folha do tamanho da notinha)
 }
 /* Dados do pedido de exemplo editáveis direto na prévia (em laranja).
    Cada pedaço editável tem data-cupom-dado com o campo: "num", "cliente", "item.0.nome", "item.0.ad.1"... */
