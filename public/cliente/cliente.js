@@ -479,7 +479,7 @@ function abrirProduto(id, editar = null) {
 
       <div class="detalhe__bloco" ${p.ingredientes.length ? "" : "hidden"}>
         <h3 ${podeTirar.length ? `title="Selecione o ingrediente que deseja remover (opcional)."` : ""}>O que vem</h3>
-        <div class="ingredientes" id="ingredientes" ${podeTirar.length ? `role="group" aria-label="Selecione o ingrediente que deseja remover (opcional)"` : ""}>${p.ingredientes.map((i) => fixos.includes(i)
+        <div class="ingredientes" id="ingredientes" ${podeTirar.length ? `role="group" aria-label="Selecione o ingrediente que deseja remover (opcional)"` : ""}>${[...p.ingredientes].sort((a, b) => b.length - a.length).map((i) => fixos.includes(i)
           ? `<span class="ingrediente ingrediente--fixo">${i}</span>`
           : `<button type="button" class="ingrediente" data-ingrediente="${i.replace(/"/g, "&quot;")}" aria-pressed="false">${i}</button>`).join("")}</div>
       </div>
