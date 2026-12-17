@@ -365,8 +365,25 @@ window.Fomito = window.Fomito || {};
       window.addEventListener("afterprint", () => { area.textContent = ""; });
     }
     area.textContent = texto;
+    tamanhoDaPagina(texto);
     try { window.print(); } catch { /* alguns ambientes bloqueiam a janela de impressão */ }
     return texto;
+  }
+
+  /* 17/12 (3 Irmãos, pedido #1096): a notinha saiu com um pedaço grande em branco no meio. O "size: 80mm auto" do base.css
+     não vale para o Chrome (ele ignora a regra inteira), então a página ficava do tamanho do papel escolhido na impressora
+     e a notinha mais comprida era cortada em duas páginas, com papel em branco entre elas. Agora a página tem a altura
+     exata da notinha (linhas de 16px, já contando as que passam de 42 colunas e descem), e ela sai sempre numa página só. */
+  function tamanhoDaPagina(texto) {
+    const linhas = String(texto).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 42)), 0);
+    const alturaMm = Math.ceil(linhas * 16 * 25.4 / 96) + 6; // 16px por linha (96px = 1 polegada) + uma folguinha
+    let estilo = document.getElementById("paginaImpressao");
+    if (!estilo) {
+      estilo = document.createElement("style");
+      estilo.id = "paginaImpressao";
+      document.head.appendChild(estilo);
+    }
+    estilo.textContent = `@media print { @page { size: 80mm ${alturaMm}mm; margin: 0; } }`;
   }
 
   /** Imprime o cupom do pedido. Retorna o texto para mostrar a prévia na tela. */
