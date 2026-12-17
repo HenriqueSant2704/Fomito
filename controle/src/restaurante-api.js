@@ -9,6 +9,9 @@ const regras = require('./regras');
 const r = express.Router();
 const LIMITE = 8 * 1024 * 1024; // 8 MB por comprovante
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+/* Primeiros bytes de cada tipo: o arquivo precisa ser mesmo uma foto ou um PDF (não basta dizer que é) */
+const ASSINATURA = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46], 'application/pdf': [0x25, 0x50, 0x44, 0x46] };
+const confere = (buf, tipo) => ASSINATURA[tipo].every((b, i) => buf[i] === b);
 
 const hashDaChave = (chave) => crypto.createHash('sha256').update(String(chave)).digest('hex');
 /** Chave nova: "fmt_" + 48 letras/números. Só é mostrada uma vez; no banco fica só o hash. */
@@ -63,7 +66,13 @@ r.post('/faturas/:id/comprovante', express.json({ limit: '12mb' }), async (req, 
     const arquivo = Buffer.from(arquivo_base64.replace(/^data:[^,]*,/, ''), 'base64');
     if (!arquivo.length) return res.status(400).json({ erro: 'O comprovante veio vazio.' });
     if (arquivo.length > LIMITE) return res.status(413).json({ erro: 'O comprovante passa de 8 MB.' });
-    const data = /^\d{4}-\d{2}-\d{2}$/.test(data_pagamento || '') ? data_pagamento : regras.hoje();
+    if (!confere(arquivo, tipo)) return res.status(400).json({ erro: 'O arquivo não parece ser uma foto ou um PDF.' });
+    /* Data do pagamento: data de verdade e não no futuro (amanhã ainda passa, por causa do fuso) */
+    const dt = /^\d{4}-\d{2}-\d{2}$/.test(data_pagamento || '') ? new Date(data_pagamento + 'T12:00:00Z') : null;
+    const valida = !!dt && !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === data_pagamento;
+    const amanha = new Date(Date.parse(regras.hoje() + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+    if (valida && data_pagamento > amanha) return res.status(400).json({ erro: 'A data do pagamento não pode ser no futuro.' });
+    const data = valida ? data_pagamento : regras.hoje();
     const { rows } = await db.query(
       `UPDATE faturas SET estado = 'analise', comprovante = $3, comprovante_nome = $4, comprovante_tipo = $5,
          data_pagamento = $6, observacao = $7, enviado_em = now(), recusa_motivo = NULL
@@ -91,4 +100,4 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { router: r, novaChave, hashDaChave };
+module.exports = { router: r, novaChave, hashDaChave, TIPOS };

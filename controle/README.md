@@ -40,6 +40,15 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - **Reativar** (`POST /api/restaurantes/:id/reativar` com `desde` = AAAA-MM): volta a cobrar a partir desse mês (`cobrar_desde`); os meses em que ficou cancelado não viram fatura, e as canceladas junto desse mês em diante voltam a valer.
 - Editar os dados não muda mais se o restaurante está ativo.
 
+## Segurança (varredura de 17/12)
+
+- Login: 5 tentativas erradas por nome (e 20 por endereço) a cada 15 minutos, contadas antes de conferir a senha. Várias tentativas ao mesmo tempo não passam da trava.
+- Trocar a própria senha derruba as sessões antigas (em outros aparelhos). A tela onde a senha foi trocada continua entrada.
+- Trocar o Pix (tipo, chave ou nome da conta) em Regras da cobrança pede a senha de quem está entrado, e fica anotado no registro do Render.
+- Comprovante: só foto (JPG, PNG, WEBP) ou PDF de verdade (os primeiros bytes do arquivo são conferidos) e data do pagamento que não seja no futuro. A foto abre isolada no controle.
+- Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
+- O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
+
 ## Hospedagem (Render)
 
 - New › Web Service › repositório do Fomito
