@@ -323,6 +323,13 @@ test('cancelar fatura paga (pagamento de teste): pede a senha, sai do recebido e
   assert.equal((await req(`/api/faturas/${f.id}/cancelar`, { corpo: { motivo: 'Pagamento de teste', senha: 'senha789' } })).status, 200);
   const ft = (await req('/api/tudo')).json.restaurantes.find((x) => x.id === k.id).faturas.find((x) => x.id === f.id);
   assert.equal(ft.situacao, 'cancelada'); assert.match(ft.cancelada_motivo, /estava paga/);
+  /* o painel do restaurante fica sabendo quando ele é cancelado */
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.restaurante.cancelado, false);
+  await req(`/api/restaurantes/${k.id}/cancelar`, { corpo: { motivo: 'Teste' } });
+  const mc = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.restaurante;
+  assert.equal(mc.cancelado, true); assert.ok(mc.cancelado_em);
+  await req(`/api/restaurantes/${k.id}/reativar`, { corpo: { desde: '2027-06' } });
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.restaurante.cancelado, false);
   const fr = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas;
   assert.ok(!fr.some((x) => x.id === f.id), 'o restaurante não vê mais');
   /* em análise continua sem poder cancelar */

@@ -46,7 +46,8 @@ r.get('/mensalidade', async (req, res, next) => {
     const fim = regras.fimPromocao(rest), mesAtual = regras.hoje().slice(0, 7);
     const naPromo = fim && mesAtual <= fim;
     res.json({
-      restaurante: { nome: rest.nome },
+      /* Cancelado (17/12): o painel do restaurante mostra "Cancelado" no campinho; vencidas que ficaram continuam para pagar */
+      restaurante: { nome: rest.nome, cancelado: !rest.ativo, cancelado_em: rest.ativo ? null : rest.cancelado_em },
       plano: {
         nome: 'Fomito', valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: regras.diaDo(rest, rg),
         promocao: naPromo ? { valor: rest.promo_valor, meses: rest.promo_meses, ate: fim, valor_depois: rest.valor } : null,
