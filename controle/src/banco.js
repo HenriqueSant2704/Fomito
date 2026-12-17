@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS faturas (
   comprovante_tipo TEXT,
   UNIQUE (restaurante_id, referencia)
 );
+-- Fatura lançada à mão (17/12): origem, quem lançou, nota; e fatura cancelada (fica guardada e a automática não volta a criar)
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS origem TEXT NOT NULL DEFAULT 'automatica';
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS criado_em TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS criado_por TEXT;
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS nota TEXT;
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_em TIMESTAMPTZ;
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_por TEXT;
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_motivo TEXT;
+ALTER TABLE faturas DROP CONSTRAINT IF EXISTS faturas_estado_check;
+ALTER TABLE faturas ADD CONSTRAINT faturas_estado_check CHECK (estado IN ('aberta','analise','paga','cancelada'));
 CREATE TABLE IF NOT EXISTS recusas (
   id SERIAL PRIMARY KEY,
   fatura_id INT NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,

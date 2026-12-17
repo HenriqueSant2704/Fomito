@@ -40,7 +40,8 @@ function valorDoMes(r, ref) {
 async function revalorizarAbertas(restauranteId) {
   const { rows } = await db.query('SELECT id, inicio, valor, promo_valor, promo_meses FROM restaurantes WHERE id = $1', [restauranteId]);
   if (!rows[0]) return;
-  const { rows: fs } = await db.query(`SELECT id, referencia FROM faturas WHERE restaurante_id = $1 AND estado = 'aberta'`, [restauranteId]);
+  /* As lançadas à mão guardam o valor que vocês escolheram */
+  const { rows: fs } = await db.query(`SELECT id, referencia FROM faturas WHERE restaurante_id = $1 AND estado = 'aberta' AND origem = 'automatica'`, [restauranteId]);
   for (const f of fs) await db.query('UPDATE faturas SET valor = $2 WHERE id = $1', [f.id, valorDoMes(rows[0], f.referencia)]);
 }
 
@@ -76,6 +77,7 @@ async function gerarFaturas(restauranteId) {
 function situacao(f, h = hoje()) {
   if (f.estado === 'paga') return 'paga';
   if (f.estado === 'analise') return 'em_analise';
+  if (f.estado === 'cancelada') return 'cancelada';
   return f.vencimento < h ? 'vencida' : 'em_aberto';
 }
 
