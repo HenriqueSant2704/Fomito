@@ -152,7 +152,10 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
   /* Entrega: a taxa de entrega entra à parte. Com desconto, o desconto sai primeiro do lanche. */
   const total = cent(m.valor);
   let taxa = 0;
-  if (m.tipo === 'entrega' && m.pedido) {
+  /* Entrega recebida em partes (17/12): cada parte traz a sua fatia da taxa (taxaParte, reais), para a taxa não ser contada
+     uma vez em cada forma. A fatia fica nos detalhes e volta na correção (pagamentos.remontarUm). */
+  if (m.tipo === 'entrega' && m.taxaParte != null) taxa = Math.min(total, Math.max(0, cent(m.taxaParte)));
+  else if (m.tipo === 'entrega' && m.pedido) {
     const { rows: [p] } = await c.query("SELECT dados->>'taxa' AS taxa FROM pedidos WHERE num = $1", [Number(m.pedido)]);
     taxa = Math.min(total, Math.max(0, cent(p?.taxa)));
   }
@@ -167,7 +170,7 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
     ...(m.frente ? { frente: true } : {}),
     ...(m.ajuste ? { ajuste: m.ajuste } : {}), ...(m.divisao != null ? { divisao: m.divisao } : {}),
     ...(m.telefone ? { telefone: m.telefone } : {}), ...(m.cliente ? { cliente: m.cliente } : {}), ...(m.descricao ? { itens: m.descricao } : {}),
-    ...(m.recebido != null ? { recebido: m.recebido } : {}), ...(m.troco != null ? { troco: m.troco } : {}),
+    ...(m.recebido != null ? { recebido: m.recebido } : {}), ...(m.troco != null ? { troco: m.troco } : {}), ...(m.taxaParte != null ? { taxaParte: m.taxaParte } : {}),
     ...(m.estoque?.length ? { estoque: m.estoque } : {}), ...(correcao ? { correcao } : {}) };
   const base = { direcao: 'entrada', origem: 'venda', data, forma: m.forma, descricao: m.ref || '', pedido: m.pedido ?? null, comanda: m.comanda ?? null,
     detalhes, criadoEm: m.hora || null, substitui };

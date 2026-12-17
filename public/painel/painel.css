@@ -1341,6 +1341,11 @@ button.sumido-linha { width: 100%; background: none; font: inherit; color: inher
 .fin-detalhe { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .fin-detalhe .entre { gap: 16px; }
 .fin-detalhe .entre > span:last-child { text-align: right; }
+/* Pago em partes (17/12): as formas da mesma venda no detalhe da movimentação */
+.fin-partes { padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie-2); }
+.fin-partes__lista { display: flex; flex-direction: column; gap: 6px; }
+.fin-partes__linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--raio-sm); background: var(--superficie); border: 1px solid transparent; }
+.fin-partes__linha--esta { border-color: var(--roxo-medio); }
 .fin-historico { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .fin-acao { border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 12px 14px; }
 .fin-acao summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 8px; }
