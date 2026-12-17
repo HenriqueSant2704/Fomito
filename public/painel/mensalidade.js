@@ -193,6 +193,7 @@ function renderMensalidade() {
   const planoHtml = `<section class="card painel-card mens-plano" aria-label="Seu plano">
     <div class="mens-marca">${marcaFomitoMens("", false)}<div><b>${escMens(plano.nome)}</b><div class="fraco">Sistema de pedidos, mesas e caixa</div></div></div>
     <div class="mens-plano__valor">${moeda(plano.valor)} <small>por mês</small></div>
+    ${plano.promocao ? `<div class="mens-promo">Promoção até ${mesMens(plano.promocao.ate)}. Depois, ${moeda(plano.promocao.valor_depois)} por mês.</div>` : ""}
     <dl>
       <div><dt>Vencimento</dt><dd>Todo dia ${plano.dia_vencimento}</dd></div>
       <div><dt>A fatura aparece</dt><dd>${plano.dias_fatura} dias antes</dd></div>
