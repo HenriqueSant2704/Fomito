@@ -17,6 +17,9 @@
 
   /* ---- Variações (derivadas da paleta oficial) ---- */
   --roxo-escuro: #2A1757;
+  /* Sombra da vitrine (17/12, Miguel): fica SEMPRE neste roxo escuro. A cor escolhida pelo restaurante nao muda
+     esta (config.js nao mexe nela), para uma cor clara como o vermelho nao manchar a foto. */
+  --sombra-vitrine: #2A1757;
   --roxo-hover: #3D2276;
   --roxo-medio: #7A62B8;
   --roxo-claro: #F1EDF9;
