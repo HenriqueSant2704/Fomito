@@ -2613,3 +2613,23 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
   body.menu-recolhido .fomito-conta__marca { width: 32px; height: 32px; } /* 17/12: cabe no menu estreito sem achatar a logo */
   body.menu-recolhido .fomito-conta__textos, body.menu-recolhido .fomito-conta > .ic { display: none; }
 }
+
+/* Lançar pedido: busca do cliente pelo nome ou pelo celular (Miguel, 17/12) */
+.busca-cliente { height: 46px; min-width: 0; font-size: 15px; }
+.busca-cliente input { font-size: 15px; }
+.sug-cliente { list-style: none; margin: -4px 0 0; padding: 6px; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); box-shadow: var(--sombra-lg); max-height: 440px; overflow-y: auto; }
+.sug-cliente[hidden] { display: none; }
+.sug-cliente__item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--raio-sm); cursor: pointer; }
+.sug-cliente__item:hover, .sug-cliente__item.ativa { background: var(--roxo-claro); }
+.sug-cliente__item--novo { border-top: 1px dashed var(--borda); margin-top: 4px; padding-top: 10px; color: var(--roxo); }
+.sug-cliente__icone { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--superficie-2); color: var(--texto-suave); }
+.sug-cliente__icone--novo { background: var(--roxo-claro); color: var(--roxo); }
+.sug-cliente__texto { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 14px; }
+.sug-cliente__texto b { color: var(--texto); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sug-cliente__texto .pequeno { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cliente-escolhido { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--raio-md); background: var(--verde-claro); border: 1px solid transparent; }
+.cliente-escolhido > .pilha { flex: 1; }
+.cliente-escolhido__icone { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--superficie); color: var(--verde-escuro); }
+.cliente-escolhido--novo { background: var(--roxo-claro); }
+.cliente-escolhido--novo .cliente-escolhido__icone { color: var(--roxo); }
+.cliente-escolhido .btn { flex: none; background: var(--superficie); }
