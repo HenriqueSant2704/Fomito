@@ -38,10 +38,10 @@ const TABELA = [
   ['PUT /usuarios/:usuario',                             'admin', 'perfis admin'],
   ['DELETE /usuarios/:usuario',                          'admin', 'perfis admin'],
   ['GET /usuarios',                                      'nova-admin', 'perfis admin'],
-  /* Mensalidade do Fomito (15/12): só o administrador; as faturas vêm do controle central (src/mensalidade.js) */
-  ['GET /mensalidade',                                   'nova-admin', 'perfis admin'],
-  ['POST /mensalidade/faturas/:id/comprovante',          'nova-admin', 'perfis admin'],
-  ['GET /mensalidade/faturas/:id/comprovante',           'nova-admin', 'perfis admin'],
+  /* Mensalidade do Fomito (15/12): só o administrador; desde 17/12 também quem tem "mensalidade.ver" (fora do padrão do atendente) */
+  ['GET /mensalidade',                                   'nova-admin', 'pode mensalidade.ver'],
+  ['POST /mensalidade/faturas/:id/comprovante',          'nova-admin', 'pode mensalidade.ver'],
+  ['GET /mensalidade/faturas/:id/comprovante',           'nova-admin', 'pode mensalidade.ver'],
   ['GET /perfis',                                        'nova-admin', 'perfis admin'],
   ['POST /perfis',                                       'nova-admin', 'perfis admin'],
   ['PUT /perfis/:id',                                    'nova-admin', 'perfis admin'],

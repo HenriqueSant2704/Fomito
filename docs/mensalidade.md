@@ -18,7 +18,14 @@ Painel do restaurante (Render do restaurante)          Controle central (Render 
 - Sem as duas, o campinho da mensalidade não aparece e nada muda no painel.
 - Quem conversa com o controle é o servidor do painel; o navegador nunca vê a chave.
 
-## O que o restaurante vê (só o administrador)
+## Quem vê
+
+Permissão **Ver a mensalidade do Fomito** (`mensalidade.ver`, grupo Gestão da Equipe). O administrador sempre vê.
+O atendente só vê se o perfil dele, ou a própria pessoa, tiver essa permissão (desligada no padrão do atendente).
+Sem ela não aparecem o campinho, o lembrete, a faixa nem a página, e o servidor recusa `/api/mensalidade*`.
+Se a permissão for tirada com o painel aberto, tudo some na próxima atualização do acesso.
+
+## O que o restaurante vê
 
 - Campinho **Mensalidade Fomito** abaixo da logo, com a situação: Em dia, Vence em N dias, Vencida há N dias, Em análise.
 - A fatura aparece 20 dias antes do vencimento (todo dia 5). A partir de 10 dias antes: janela ao abrir o painel e faixa
