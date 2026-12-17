@@ -40,6 +40,10 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - **Reativar** (`POST /api/restaurantes/:id/reativar` com `desde` = AAAA-MM): volta a cobrar a partir desse mês (`cobrar_desde`); os meses em que ficou cancelado não viram fatura, e as canceladas junto desse mês em diante voltam a valer.
 - Editar os dados não muda mais se o restaurante está ativo.
 
+## Atualiza sozinho (17/12)
+
+A tela busca as novidades a cada 20 segundos e ao voltar para a aba. Comprovante novo mostra um aviso ("Chegou comprovante de ...") e o número de comprovantes esperando aparece na aba do navegador, ex.: "(2) Fomito · Controle de mensalidades". Não atualiza com janela aberta, enquanto alguém digita ou na tela Regras da cobrança.
+
 ## Marcar como paga por vocês (17/12)
 
 Na fatura em aberto ou vencida, "Marcar como paga": para quando o restaurante pagou e esqueceu de mandar o comprovante. Confira no extrato do banco, anexe o comprovante (obrigatório, foto ou PDF de verdade, até 8 MB), a data em que o Pix caiu (não pode ser no futuro) e, se quiser, uma anotação. A fatura fica Paga na hora, com "lançado por <nome>" no histórico, e o restaurante vê Paga e o comprovante. Fatura em análise continua com Confirmar.

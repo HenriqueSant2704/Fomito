@@ -634,7 +634,7 @@ function previaPromo() {
 }
 
 /* ---------- ações ---------- */
-function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 3000); }
+function toast(t, ms = 3000) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), ms); }
 async function fazer(botao, fn) {
   if (botao) botao.disabled = true;
   try { await fn(); } catch (e) { toast(e.message); } finally { if (botao && botao.isConnected) botao.disabled = false; }
@@ -837,6 +837,7 @@ function render() {
   <section>${rest ? T.rest(rest) : T[rota]()}</section></main></div>`;
   if (rota === 'ajustes') previa();
   rotular();
+  marcarAba();
 }
 function aplicarRota() {
   const h = location.hash.slice(1);
@@ -868,6 +869,34 @@ function telaEntrar() {
     });
   });
 }
+
+/* ---------- atualiza sozinho (17/12) ----------
+   A cada 20 segundos (e ao voltar para a aba) busca as novidades. Não atualiza enquanto uma janela está aberta,
+   enquanto alguém digita ou na tela de Regras, para não apagar o que está sendo preenchido.
+   Comprovante novo: aviso na tela e o número na aba do navegador. */
+const TITULO = document.title;
+const emAnalise = () => new Set(todas().filter((f) => f.situacao === 'em_analise').map((f) => f.id));
+function marcarAba() { const n = D ? emAnalise().size : 0; document.title = n ? `(${n}) ${TITULO}` : TITULO; }
+let atualizando = false;
+async function atualizarSozinho() {
+  if (!D || atualizando || document.hidden || FJ.classList.contains('on') || rota === 'ajustes') return;
+  const foco = document.activeElement;
+  if (foco && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName) && foco.value) return;
+  atualizando = true;
+  try {
+    const antes = emAnalise(), velho = JSON.stringify(D);
+    const novo = await api('/tudo');
+    if (JSON.stringify(novo) === velho) return;
+    const y = window.scrollY;
+    D = novo; render(); window.scrollTo(0, y);
+    if (gavetaId) { if (acharF(gavetaId)) abrirFatura(gavetaId); else fecharGaveta(); }
+    const chegou = todas().filter((f) => f.situacao === 'em_analise' && !antes.has(f.id));
+    if (chegou.length === 1) toast(`Chegou comprovante de ${chegou[0].r.nome} (${nomeRef(chegou[0].referencia)}). Está em Conferir comprovantes.`, 8000);
+    else if (chegou.length > 1) toast(`Chegaram ${chegou.length} comprovantes novos. Estão em Conferir comprovantes.`, 8000);
+  } catch { /* sem internet ou fora do ar: tenta de novo na próxima */ } finally { atualizando = false; marcarAba(); }
+}
+setInterval(atualizarSozinho, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); });
 
 window.addEventListener('hashchange', () => { if (D) { fechar(); fecharGaveta(); aplicarRota(); } });
 { const h = location.hash.slice(1); if (MENU.some((m) => m[0] === h) || /^r-\d+$/.test(h)) rota = h; }
