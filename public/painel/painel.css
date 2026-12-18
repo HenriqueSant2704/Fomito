@@ -2559,7 +2559,40 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .mens-plano { display: flex; flex-direction: column; gap: 14px; }
 .mens-plano__valor { font-family: var(--fonte-marca); font-size: 28px; font-weight: 800; color: var(--roxo); }
 .mens-plano__valor small { font-family: var(--fonte-texto); font-size: 14px; color: var(--texto-fraco); font-weight: 500; }
-.mens-promo { display: inline-block; margin-top: 6px; background: var(--laranja-claro); color: var(--creme-texto); border: 1px solid var(--laranja-borda); border-radius: var(--raio-pill); padding: 4px 12px; font-size: 13px; font-weight: 600; }
+/* Aviso da promoção (18/12, pedido do Miguel): cartão escuro com borda dourada e um brilho que passa de tempos em tempos.
+   Cores FIXAS de propósito: não segue a cor do restaurante, para chamar atenção em qualquer tema. */
+.mens-promo {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  margin-top: 2px; padding: 14px 16px; border-radius: 14px; border: 1.5px solid transparent;
+  background:
+    linear-gradient(135deg, #1B1030 0%, #34195F 55%, #52267F 100%) padding-box,
+    linear-gradient(135deg, #FBE29A 0%, #C8922A 35%, #FFF3C4 55%, #B07A1C 100%) border-box;
+  color: #FFFFFF;
+  box-shadow: 0 12px 26px -14px rgba(52, 25, 95, .85), 0 0 0 4px rgba(232, 190, 90, .14);
+}
+.mens-promo::before {
+  content: ""; position: absolute; z-index: -1; right: -40px; top: -60px; width: 170px; height: 170px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 226, 154, .28) 0%, rgba(251, 226, 154, 0) 70%);
+  pointer-events: none;
+}
+.mens-promo::after {
+  content: ""; position: absolute; z-index: -1; inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 243, 196, .22) 48%, transparent 66%);
+  transform: translateX(-120%); animation: mens-promo-brilho 5s ease-in-out 1s infinite;
+  pointer-events: none;
+}
+@keyframes mens-promo-brilho { 0% { transform: translateX(-120%); } 30%, 100% { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) { .mens-promo::after { animation: none; display: none; } }
+.mens-promo__selo {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px; border-radius: var(--raio-pill);
+  background: linear-gradient(135deg, #FBE29A, #D9A441); color: #2A1757;
+  font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  box-shadow: 0 2px 8px -2px rgba(217, 164, 65, .7);
+}
+.mens-promo__selo .ic { width: 13px; height: 13px; fill: currentColor; }
+.mens-promo__texto { font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .78); }
+.mens-promo__texto b { display: block; font-family: var(--fonte-marca); font-size: 17px; font-weight: 800; color: #FFFFFF; letter-spacing: .01em; }
 .mens-plano dl { margin: 0; display: grid; gap: 10px; }
 .mens-plano dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
 .mens-plano dl div:last-child { border-bottom: 0; padding-bottom: 0; }
