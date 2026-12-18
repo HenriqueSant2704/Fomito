@@ -85,11 +85,26 @@ function cardMesaAguardando(c) {
     </div>`;
 }
 
+/* 18/12 (Miguel): a mensagem da mesa fechada no mesmo desenho do pedido (painel.js blocoSituacao):
+   "Conta fechada às 21:40", quem fechou, a listinha do pagamento e "Recebida junto com…" */
+function situacaoMesaFechada(f) {
+  const pags = Array.isArray(f.pagamentos) ? f.pagamentos : [];
+  const soma = Math.round(pags.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
+  const conta = pags.length
+    ? { pagamentos: pags, total: soma, pag: f.forma === "convenio" ? "convenio" : null, status: "concluido" }
+    : { pagoCom: f.forma, total: f.ajusteValor?.cobrado ?? f.total, pag: f.forma === "convenio" ? "convenio" : null, status: "concluido" };
+  const junto = Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero });
+  return blocoSituacao({
+    titulo: `${f.parteDe ? "Parte paga" : "Conta fechada"} às ${Fomito.comandas.hora(f.fechadaEm)}`,
+    quem: f.por ? `por ${Fomito.esc(f.por)}` : "",
+    lista: veValores() && (pags.length || f.forma) ? Fomito.pedidos.listaPago(conta) : "",
+    notas: [notaAjuste(f), junto ? Fomito.esc(junto) : ""],
+  });
+}
+
 /* Comanda com a conta fechada: entra em "Concluídos" no quadro de Pedidos, marcada como Mesa */
 function cardComandaFechada(f) {
   const cmd = Fomito.comandas;
-  const formas = Fomito.NOMES_FORMAS; // lote 8
-  const forma = f.forma === "misto" ? "mais de uma forma" : (formas[f.forma] || "").toLowerCase();
   /* Junta os itens de todas as rodadas: "2× X-Bacon" */
   const itens = {};
   f.rodadas.forEach((r) => r.itens.forEach((it) => {
@@ -102,7 +117,7 @@ function cardComandaFechada(f) {
       <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">comanda #${f.numero}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${f.nome || "Comanda"}</span>${seloTipo("local")}</div>
       <div class="pedido__itens">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${nome}`).join("<br>")}${linhas.length > 4 ? `<br><span class="fraco">+ ${linhas.length - 4} ${linhas.length - 4 > 1 ? "itens" : "item"}</span>` : ""}</div>
-      <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${f.parteDe ? "Parte paga" : "Conta fechada"}${f.por ? ` por <b>${f.por}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${forma && veValores() ? ` · ${forma}` : ""}${Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }) ? ` · ${Fomito.esc(Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }))}` : ""}</span></div>
+      ${situacaoMesaFechada(f)}
       <div class="entre">${veValores() ? `<span class="preco">${moeda(f.total)}</span>` : qtdItensTexto(cmd.qtdItens(f))}<span class="pequeno fraco">${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></div>
     </div>`;
 }
