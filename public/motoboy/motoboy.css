@@ -92,6 +92,8 @@ body { background: var(--fundo); min-height: 100vh; padding-bottom: 96px; }
 .cobrar--pago .cobrar__icone { background: #fff; color: var(--verde-escuro); }
 .cobrar--pago .cobrar__valor { color: var(--verde-escuro); opacity: .7; font-size: 15px; }
 .receber > .cobrar--pago { margin: 4px 0 6px; }
+.cobrar--parte { border-color: var(--laranja-borda); background: var(--creme); } /* 18/12: pago só uma parte na loja */
+.cobrar--parte .cobrar__icone { background: var(--laranja-claro); color: var(--laranja-escuro); }
 .levar-troco { color: var(--laranja-escuro); font-weight: 600; }
 
 .acoes-moto { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; }
