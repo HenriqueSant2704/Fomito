@@ -741,6 +741,9 @@ function abrirFechamento(mesa, parte = null) {
     return d ? `Consumo ${moeda(totalFinal())} · ${AV.rotuloMeio(d)}` : `${qtd} ${qtd === 1 ? "item consumido" : "itens consumidos"}${parte ? (parte.pessoa ? ` por ${esc(parte.pessoa)}` : " por esta pessoa") : ""}`;
   }
 
+  /* "Falta pagar" e, com outro valor combinado depois de uma parte paga, a conta: "Falta pagar (combinado R$ 30,00 − pago R$ 20,00)" */
+  const textoFalta = () => (AV.mudou(aj, totalFinal()) ? `Falta pagar (combinado ${moeda(cobrar())} − já pago ${moeda(pago())})` : "Falta pagar");
+
   /* Sugestões de notas para o valor recebido */
   const notas = () => {
     const v = valorAtual();
@@ -769,7 +772,7 @@ function abrirFechamento(mesa, parte = null) {
           ${icone("seta", "ic--sm")}
         </button>`}
 
-        <div class="divisao card" ${parte ? "hidden" : ""}>
+        <div class="divisao card" ${parte || ((conta.pagamentos.length || conta.partes) && conta.pessoas === 1) ? "hidden" : ""}>
           <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Bloqueado: já há pagamento registrado. Para alterar, solicite ao Caixa.` : ""}</div></div>
           <div class="qtd"><button data-p="-1" aria-label="Menos pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${conta.pessoas}</span><button data-p="1" aria-label="Mais pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div>
         </div>
@@ -783,7 +786,7 @@ function abrirFechamento(mesa, parte = null) {
                 <b class="num">${moeda(p.valor)}</b>
                 <button class="btn-icone btn-icone--sm" data-remover="${i}" aria-label="Desfazer pagamento">${icone("fechar", "ic--sm")}</button>
               </div>`).join("")}
-            <div class="entre falta"><span>Falta pagar</span><strong class="num">${moeda(restante())}</strong></div>
+            <div class="entre falta"><span id="contaFaltaTexto">${textoFalta()}</span><strong class="num" id="contaFalta">${moeda(restante())}</strong></div>
           </div>` : ""}
 
         ${parte || conta.partes || conta.pagamentos.length || conta.pessoas > 1 ? "" : `<button type="button" class="btn btn--contorno btn--sm btn-partes" data-partes-mesa>${icone("dinheiro", "ic--sm")} Receber em partes (ex.: Pix + dinheiro)</button>`}
@@ -806,7 +809,7 @@ function abrirFechamento(mesa, parte = null) {
 
         <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">${conta.partes ? `Quanto vai no ${esc((Fomito.nomeForma ? Fomito.nomeForma(conta.forma) : conta.forma)).replace(/^Pix$/, "Pix")}?` : "Valor nesta forma"}</label>
           ${conta.partes && conta.forma === "dinheiro"
-            ? `<span class="pequeno fraco">No dinheiro, digite abaixo quanto o cliente entregou. Se for menos que ${moeda(restante())}, o resto fica para a próxima forma.</span>`
+            ? `<span class="pequeno fraco">No dinheiro, digite abaixo quanto o cliente entregou. Se for menos que <span id="contaFaltaDinheiro">${moeda(restante())}</span>, o resto fica para a próxima forma.</span>`
             : Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" ${conta.partes ? `placeholder="${moeda(restante()).replace(/^R\$\s?/, "")}"` : ""} value="${conta.valor !== "" ? conta.valor : conta.partes ? "" : valorAtual().toFixed(2).replace(".", ",")}">`)}
           ${conta.partes && conta.forma !== "dinheiro" ? `<span class="pequeno fraco">Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 e toque em Registrar. Depois escolha a outra forma.</span>` : ""}
         </div>
@@ -828,6 +831,10 @@ function abrirFechamento(mesa, parte = null) {
   const atualizarParcial = () => {
     /* Mudou o valor cobrado: total, por pessoa e o valor desta forma (se o garçom não digitou outro) */
     $("#contaCobrar", camada).textContent = moeda(cobrar());
+    /* 18/12 (Miguel): com uma parte já paga, o desconto também muda o "Falta pagar" e o que falta no modo em partes */
+    if ($("#contaFalta", camada)) { $("#contaFalta", camada).textContent = moeda(restante()); $("#contaFaltaTexto", camada).textContent = textoFalta(); }
+    if ($("#contaFaltaDinheiro", camada)) $("#contaFaltaDinheiro", camada).textContent = moeda(restante());
+    if (conta.partes && $("#valorForma", camada)) $("#valorForma", camada).placeholder = moeda(restante()).replace(/^R\$\s?/, "");
     $("#contaConsumo", camada).textContent = linhaConsumo();
     if (conta.pessoas > 1) $("#porPessoa", camada).firstChild.textContent = `${moeda(cobrar() / conta.pessoas)} por pessoa`;
     const campoValor = $("#valorForma", camada);
