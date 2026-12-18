@@ -351,6 +351,31 @@ function abrirRecebimento(num) {
   /* Receber em partes (Miguel, 17/12): ex.: R$ 17 no Pix e R$ 100 em dinheiro (em-partes.js). ep = null: uma forma só */
   const EP = Fomito.emPartes;
   let ep = null;
+  /* Por etapas (Miguel, 18/12): 1 Como vai pagar (uma forma só ou mais de uma) e 2 Pagamento. Convênio vai direto. */
+  const ET = Fomito.etapasPag;
+  const formaInicial = r.forma;
+  let modo = "uma";
+  /* Valor: só para quem pode cobrar outro valor (o administrador; o motoboy nunca) e sem parte paga antes */
+  const temValor = !convenio && !(parte > 0) && AV.permitido();
+  const etapas = () => [
+    ...(temValor ? [{ id: "valor", nome: "Valor", resumo: moeda(valor()) }] : []),
+    ...(convenio ? [] : [{ id: "como", nome: "Como vai pagar", resumo: modo === "partes" ? "Mais de uma forma" : "Uma forma só" }]),
+    { id: "pagamento", nome: "Pagamento" },
+  ];
+  let etapa = etapas()[0].id;
+  const irPara = (id) => {
+    etapa = id;
+    if (id !== "pagamento") { ep = null; modo = "uma"; r.forma = formaInicial; r.recebido = ""; r.caixa = CR.acertar(null, r.forma, eu); }
+  };
+  const escolherModo = (m) => {
+    modo = m;
+    etapa = "pagamento";
+    if (m === "partes") { ep = EP.novo(valor(), AV.paraEnviar(aj, base)); r.forma = ""; r.recebido = ""; r.caixa = null; }
+  };
+  const corpoComo = () => `<span class="rotulo-campo">Como o cliente vai pagar?</span>${ET.escolhas([
+    { id: "uma", icone: "check", titulo: "Uma forma só", texto: combinadaVale && p.pag ? `Ex.: tudo no ${Fomito.nomeForma(p.pag)}, como combinado` : "Tudo no Pix, no cartão ou em dinheiro" },
+    { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
+  ])}`;
   const camada = document.createElement("div");
   camada.className = "sobreposicao";
   document.body.appendChild(camada);
@@ -378,6 +403,13 @@ function abrirRecebimento(num) {
       : `<div class="troco-caixa"><span>Troco a devolver</span><strong class="num">${moeda(recebido - valor())}</strong></div>`;
   }
   function areaConfirmar() {
+    if (etapa === "como") return "";
+    if (etapa === "valor") {
+      const erroV = !caixaAberto() ? problema() : AV.problema(aj, base);
+      const mostrarV = erroV && (!caixaAberto() || (aj.aberto && String(aj.cobrado).trim() !== ""));
+      return `${mostrarV ? `<p class="form-erro">${erroV}</p>` : ""}
+        <button class="btn btn--primario btn--bloco" data-etapa-seguir ${erroV ? "disabled" : ""}>Continuar · cobrar ${moeda(valor())} ${icone("seta", "ic--sm")}</button>`;
+    }
     if (ep) {
       const erroP = problema();
       const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
@@ -395,8 +427,9 @@ function abrirRecebimento(num) {
     ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}${n === p.troco ? " (combinado)" : ""}</button>`).join("")}`;
   /* Modo "Receber em partes": a lista das partes e, enquanto falta, a forma, o caixa e o valor da próxima parte */
   function corpoPartes() {
-    if (EP.coberto(ep)) return EP.html(ep);
-    return `${EP.html(ep)}
+    const topo = EP.html(ep, { titulo: "Mais de uma forma", sair: "" });
+    if (EP.coberto(ep)) return topo;
+    return `${topo}
       <div class="campo"><span class="rotulo-campo">${ep.partes.length ? "Forma da próxima parte" : "Forma da primeira parte"}</span>
         <div class="formas">
           ${Fomito.formasDoCanal("entrega").map((f) => `
@@ -419,8 +452,9 @@ function abrirRecebimento(num) {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha gap-2"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="receber__total"><span class="rotulo">${parte > 0 ? `Falta cobrar · o cliente já pagou ${moeda(parte)} na loja (${Fomito.esc(pedidos.textoFormas(p))})` : p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : ep && Math.abs(ep.alvo - base) >= 0.005 ? `Valor combinado (pedido ${moeda(base)})` : "Valor do pedido"}</span><span class="preco">${moeda(ep ? ep.alvo : base)}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
-        ${ep ? corpoPartes() : `${convenio ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `${combinadaVale ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(p.pag))} foi desligada; escolha outra.</span></div>`}
+        ${ET.barra(etapas(), etapa)}
+        <div class="receber__total"><span class="rotulo">${parte > 0 ? `Falta cobrar · o cliente já pagou ${moeda(parte)} na loja (${Fomito.esc(pedidos.textoFormas(p))})` : p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : (ep ? Math.abs(ep.alvo - base) >= 0.005 : etapa !== "valor" && AV.mudou(aj, base)) ? `Valor combinado (pedido ${moeda(base)})` : "Valor do pedido"}</span><span class="preco">${moeda(ep ? ep.alvo : etapa === "valor" ? base : valor())}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
+        ${etapa === "valor" ? AV.html(aj, base) : etapa === "como" ? corpoComo() : ep ? corpoPartes() : `${convenio ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `${combinadaVale ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(p.pag))} foi desligada; escolha outra.</span></div>`}
         <div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>
           <div class="formas">
             ${Fomito.formasDoCanal("entrega").map((f) => `
@@ -430,14 +464,14 @@ function abrirRecebimento(num) {
           </div>
         </div>
         ${CR.html(r.forma, eu, r.caixa)}
-        ${parte > 0 ? "" : AV.html(aj, base)}`}
+        ${parte > 0 || temValor ? "" : AV.html(aj, base)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
             ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}
             <div class="notas" id="notasRecebido">${botoesNotas()}</div>
           </div>
-          <div id="caixaTroco">${blocoTroco()}</div>` : ""}
-        ${convenio ? "" : `<button type="button" class="btn btn--contorno btn--sm btn-partes" data-partes-entrar>${icone("dinheiro", "ic--sm")} Receber em partes (ex.: Pix + dinheiro)</button>`}`}
+          <div id="caixaTroco">${blocoTroco()}</div>` : ""}`}
+        ${etapa !== etapas()[0].id ? ET.voltar() : ""}
         <div id="areaConfirmar">${areaConfirmar()}</div>
       </div>`;
   }
@@ -452,7 +486,7 @@ function abrirRecebimento(num) {
 
   let enviando = false;
   async function confirmar() {
-    if (problema() || enviando) return;
+    if (etapa !== "pagamento" || problema() || enviando) return;
     if (ep) {
       /* Parte que não fecha a conta: fica na lista e a próxima forma recebe o que falta */
       if (!EP.coberto(ep)) {
@@ -491,16 +525,19 @@ function abrirRecebimento(num) {
 
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
-    if (e.target.closest("[data-partes-entrar]")) {
-      if (AV.problema(aj, base)) return toast(AV.problema(aj, base), "info");
-      ep = EP.novo(valor(), AV.paraEnviar(aj, base));
-      r.forma = ""; r.recebido = ""; r.caixa = null;
+    const md = e.target.closest("[data-modo-pag]");
+    if (md) { escolherModo(md.dataset.modoPag); desenhar(); return $("[data-forma]", camada)?.focus(); }
+    const ir = e.target.closest("[data-etapa-ir]");
+    if (ir && !enviando) { irPara(ir.dataset.etapaIr); return desenhar(); }
+    if ((e.target.closest("[data-etapa-voltar]") || e.target.closest("[data-partes-sair]")) && !enviando) {
+      const l = etapas().map((x) => x.id);
+      irPara(l[Math.max(0, l.indexOf(etapa) - 1)]);
       return desenhar();
     }
-    if (e.target.closest("[data-partes-sair]")) { ep = null; r.forma = ""; r.recebido = ""; r.caixa = null; return desenhar(); }
+    if (e.target.closest("[data-etapa-seguir]")) return seguir();
     const rem = e.target.closest("[data-parte-remover]");
     if (rem && ep) { ep.partes.splice(Number(rem.dataset.parteRemover), 1); return desenhar(); }
-    const acao = ep ? null : AV.clique(e, aj);
+    const acao = ep || etapa === "como" ? null : AV.clique(e, aj);
     if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
     if (acao === "parcial") return atualizarParcial();
     const f = e.target.closest("[data-forma]");
@@ -516,7 +553,15 @@ function abrirRecebimento(num) {
     if (!ep && AV.digitou(e, aj)) return atualizarParcial();
     if (e.target.id === "recebido") { r.recebido = e.target.value; atualizarParcial(); }
   });
-  camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) confirmar(); });
+  /* Etapa Valor → Como vai pagar */
+  function seguir() {
+    if (etapa !== "valor") return;
+    const erro = !caixaAberto() ? problema() : AV.problema(aj, base);
+    if (erro) return toast(erro, "info");
+    etapa = "como";
+    desenhar();
+  }
+  camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) (etapa === "valor" ? seguir() : confirmar()); });
 }
 
 /* ---------- 9. AVISOS E ATUALIZAÇÃO ----------
