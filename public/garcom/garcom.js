@@ -674,6 +674,8 @@ function abrirFechamento(mesa, parte = null) {
   /* Valor desta forma: o que o garçom digitou ou, por padrão, o que falta (ou a parte de cada pessoa) */
   const valorAtual = () => {
     if (conta.valor !== "") return numero(conta.valor);
+    /* Receber em partes (18/12): no dinheiro sem valor digitado, vale o que o cliente entregou, até o que falta (o resto é troco) */
+    if (conta.partes && conta.forma === "dinheiro" && String(conta.recebido).trim()) return Math.min(numero(conta.recebido), restante());
     const parte = conta.pessoas > 1 ? arred(cobrar() / conta.pessoas) : restante();
     /* Última pessoa paga o que falta (R$ 40,00 em 3 = 13,33 + 13,33 + 13,34), sem sobrar 1 centavo para uma 4ª forma */
     return restante() - parte < conta.pessoas * 0.01 ? restante() : Math.min(restante(), parte);
@@ -784,6 +786,7 @@ function abrirFechamento(mesa, parte = null) {
             <div class="entre falta"><span>Falta pagar</span><strong class="num">${moeda(restante())}</strong></div>
           </div>` : ""}
 
+        ${parte || conta.partes || conta.pagamentos.length || conta.pessoas > 1 ? "" : `<button type="button" class="btn btn--contorno btn--sm btn-partes" data-partes-mesa>${icone("dinheiro", "ic--sm")} Receber em partes (ex.: Pix + dinheiro)</button>`}
         <div class="campo"><label>Forma de pagamento</label>
           <div class="formas">
             ${Fomito.formasDoCanal("mesa").map((f) => `
@@ -801,8 +804,11 @@ function abrirFechamento(mesa, parte = null) {
 
         ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
-        <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">Valor nesta forma</label>
-          ${Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">`)}
+        <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">${conta.partes ? `Quanto vai no ${esc((Fomito.nomeForma ? Fomito.nomeForma(conta.forma) : conta.forma)).replace(/^Pix$/, "Pix")}?` : "Valor nesta forma"}</label>
+          ${conta.partes && conta.forma === "dinheiro"
+            ? `<span class="pequeno fraco">No dinheiro, digite abaixo quanto o cliente entregou. Se for menos que ${moeda(restante())}, o resto fica para a próxima forma.</span>`
+            : Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" ${conta.partes ? `placeholder="${moeda(restante()).replace(/^R\$\s?/, "")}"` : ""} value="${conta.valor !== "" ? conta.valor : conta.partes ? "" : valorAtual().toFixed(2).replace(".", ",")}">`)}
+          ${conta.partes && conta.forma !== "dinheiro" ? `<span class="pequeno fraco">Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 e toque em Registrar. Depois escolha a outra forma.</span>` : ""}
         </div>
 
         ${conta.forma === "dinheiro" ? `
@@ -825,7 +831,7 @@ function abrirFechamento(mesa, parte = null) {
     $("#contaConsumo", camada).textContent = linhaConsumo();
     if (conta.pessoas > 1) $("#porPessoa", camada).firstChild.textContent = `${moeda(cobrar() / conta.pessoas)} por pessoa`;
     const campoValor = $("#valorForma", camada);
-    if (campoValor && conta.valor === "" && document.activeElement !== campoValor) campoValor.value = valorAtual().toFixed(2).replace(".", ",");
+    if (campoValor && conta.valor === "" && !conta.partes && document.activeElement !== campoValor) campoValor.value = valorAtual().toFixed(2).replace(".", ",");
     if ($("#notasConta", camada)) $("#notasConta", camada).innerHTML = botoesNotas();
     AV.atualizar(camada, aj, totalFinal());
     if ($("#caixaTroco", camada)) $("#caixaTroco", camada).innerHTML = blocoTroco();
@@ -899,8 +905,15 @@ function abrirFechamento(mesa, parte = null) {
       if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no painel, em Caixa › Caixas.", "info");
       conta.pessoas = Math.max(1, conta.pessoas + Number(p.dataset.p)); conta.valor = ""; return render();
     }
+    if (e.target.closest("[data-partes-mesa]")) {
+      /* 18/12 (Miguel): o mesmo "Receber em partes" das outras telas. A conta da mesa já aceitava várias formas (diminuindo o
+         valor); agora o botão deixa isso à vista: o valor fica em branco e a pessoa digita quanto vai nesta forma. */
+      conta.partes = true; conta.valor = ""; conta.recebido = "";
+      render();
+      return $("#valorForma, #recebido", camada)?.focus();
+    }
     const f = e.target.closest("[data-forma]");
-    if (f) { conta.forma = f.dataset.forma; conta.recebido = ""; conta.caixa = CR.acertar(conta.caixa, conta.forma, usuarioLogado.nome); return render(); }
+    if (f) { conta.forma = f.dataset.forma; conta.recebido = ""; if (conta.partes) conta.valor = ""; conta.caixa = CR.acertar(conta.caixa, conta.forma, usuarioLogado.nome); return render(); }
     const cx = e.target.closest("[data-caixa-receber]");
     if (cx) { conta.caixa = Number(cx.dataset.caixaReceber); return render(); }
     const nota = e.target.closest("[data-nota]");
