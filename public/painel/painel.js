@@ -1087,7 +1087,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const temValor = comAjuste && AV.permitido();
   const temComo = podePartes;
   let modo = "uma";
-  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Uma parte agora, o resto depois" };
+  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Parte agora, resto depois" };
   const etapas = () => [
     ...(temValor ? [{ id: "valor", nome: "Valor", resumo: moeda(valor()) }] : []),
     ...(temComo ? [{ id: "como", nome: "Como vai pagar", resumo: NOME_MODO[modo] }] : []),
@@ -1136,7 +1136,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
       return `${mostrarP ? `<p class="form-erro">${erroP}</p>` : ""}
         <button class="btn btn--primario btn--bloco" data-confirmar ${erroP ? "disabled" : ""}>${icone(EP.fecha(ep, r) ? "check" : "mais", "ic--sm")} ${EP.rotulo(ep, r, botao)}</button>
-        ${podeDeixarResto() ? `<button type="button" class="btn btn--contorno btn--bloco" data-resto-depois>${icone("relogio", "ic--sm")} Pagar o resto depois · ${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</button>` : ""}`;
+        ${podeDeixarResto() ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Pagar o resto depois</span><small>${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</small></span></button>` : ""}`;
     }
     const erro = problema();
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) && !!r.forma || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
@@ -1160,7 +1160,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const pode = caixaAberto() && (digitadaOk() || (ep.partes.length > 0 && !r.forma));
     const agora = arred(EP.pago(ep) + (digitadaOk() ? EP.daForma(ep, r) : 0));
     return `${mostrarP && !(ep.partes.length && !r.forma) ? `<p class="form-erro">${erroP}</p>` : ""}
-      <button type="button" class="btn btn--primario btn--bloco btn-resto-depois" data-resto-depois ${pode ? "" : "disabled"}>${icone("check", "ic--sm")} ${pode ? `Confirmar ${moeda(agora)} agora · ${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}` : "Digite quanto o cliente pagou agora"}</button>
+      <button type="button" class="btn btn--primario btn--bloco btn--duas-linhas btn-resto-depois" data-resto-depois ${pode ? "" : "disabled"}>${icone("check", "ic--sm")}${pode ? `<span class="btn__textos"><span>Confirmar ${moeda(agora)} agora</span><small>${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</small></span>` : " Digite quanto o cliente pagou agora"}</button>
       ${digitadaOk() ? `<button type="button" class="btn btn--contorno btn--bloco" data-confirmar>${icone("mais", "ic--sm")} Pagou também em outra forma</button>` : ""}`;
   };
   /* Convênio: pagou menos que o devido. A diferença fica em aberto (como antes) ou vira desconto e quita. */
