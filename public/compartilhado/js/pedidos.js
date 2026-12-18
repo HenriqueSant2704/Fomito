@@ -39,13 +39,21 @@ window.Fomito = window.Fomito || {};
   const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
   /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.
       Use em toda tela que mostra o valor pago (cartão, detalhe, motoboy, cupom, app do cliente). */
-  const valorPago = (p) => p.ajusteValor?.cobrado ?? aCobrar(p);
+  /* Pago só uma parte antes (Miguel, 18/12): ex.: R$ 80 no Pix antes e os R$ 20 que faltam na entrega ou na retirada.
+     O pedido guarda adiantado { valor, pagamentos, em, por }. temParte: ainda não foi concluído (na conclusão, as partes de
+     antes e as de agora vão para pagamentos[]); parteAberta: o valor já pago que sai da cobrança (aReceber). */
+  const temParte = (p) => !!p.adiantado && p.status !== "concluido" && !p.pagamentos?.length;
+  const parteAberta = (p) => (temParte(p) && p.status !== "cancelado" ? Number(p.adiantado.valor) || 0 : 0);
+  /** O que falta cobrar (motoboy, retirada, Registrar pagamento): o valor a cobrar menos a parte paga antes */
+  const aReceber = (p) => (p.semValores ? null : Math.round((aCobrar(p) - parteAberta(p)) * 100) / 100);
+  const valorPago = (p) => (temParte(p) ? Number(p.adiantado.valor) || 0 : p.ajusteValor?.cobrado ?? aCobrar(p));
 
   /* Etapa 3: as formas do pagamento já recebido. A venda da Frente de caixa e a retirada paga em várias formas guardam
      pagamentos[] (pagoCom = "misto" com mais de uma); as outras, só a forma em pagoCom. [{ forma, nome, valor, recebido, troco }] */
   const nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || Fomito.caixa?.FORMAS_TODAS?.[id] || id);
   const formasPagas = (p) => (Array.isArray(p.pagamentos) && p.pagamentos.length
     ? p.pagamentos
+    : temParte(p) ? p.adiantado.pagamentos || []
     : p.pagoCom && p.pagoCom !== "misto" ? [{ forma: p.pagoCom, valor: valorPago(p), recebido: p.recebido, troco: p.trocoDado }] : [])
     .map((x) => ({ ...x, nome: nomeForma(x.forma) }));
   /** Texto curto: "pix", "cartão de crédito" ou "misto (dinheiro R$ 20,00 · Pix R$ 15,00)" */
@@ -55,13 +63,18 @@ window.Fomito = window.Fomito || {};
     if (lista.length > 1) return `misto (${lista.map((x) => `${min(x.nome)} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" · ")})`;
     return lista[0] ? min(lista[0].nome) : "";
   };
-
-  /** Pagamento em listinha (18/12, pedido do Miguel: "Total 50 / Pix 25 / Dinheiro 25"): Total pago e uma linha por forma.
-      HTML (pedido__situacao do painel); no dinheiro, "Recebeu X, troco Y" pequeno numa linha inteira embaixo. */
-  const listaPago = (p, { curto = false } = {}) => { // curto: sem o "recebeu / troco"
+  /** Já pago (18/12, pedido do Miguel: "Total 50 / Pix 25 / Dinheiro 25"): a listinha do valor pago, uma linha por forma.
+      HTML (pedido__situacao do painel): Total em negrito; no dinheiro, "Recebeu X, troco Y" pequeno numa linha inteira embaixo (18/12). */
+  const listaPago = (p, { curto = false } = {}) => { // curto: no cartão, sem o "recebeu / troco"
     const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const linhas = formasPagas(p).map((x) => `<div class="pago-lista__linha"><span>${esc(x.nome)}</span><span class="num">${Fomito.moeda(Number(x.valor) || 0)}</span>${!curto && x.forma === "dinheiro" && x.recebido != null && Number(x.troco) > 0 ? `<small>Recebeu ${Fomito.moeda(Number(x.recebido))}, troco ${Fomito.moeda(Number(x.troco))}</small>` : ""}</div>`).join("");
-    return `<div class="pago-lista"><div class="pago-lista__linha pago-lista__total"><span>${p.pag === "convenio" ? "Total no convênio" : "Total pago"}</span><span class="num">${Fomito.moeda(valorPago(p))}</span></div>${linhas}</div>`;
+    return `<div class="pago-lista"><div class="pago-lista__linha pago-lista__total"><span>${p.pag === "convenio" ? "Total no convênio" : "Total pago"}</span><span class="num">${Fomito.moeda(valorPago(p))}</span></div>${linhas}${parteAberta(p) > 0 ? `<div class="pago-lista__linha pago-lista__falta"><span>Falta cobrar</span><span class="num">${Fomito.moeda(aReceber(p))}</span></div>` : ""}</div>`;
+  };
+  /** Pago em mais de uma forma (18/12): "Pix R$ 17,00 + dinheiro R$ 100,00"; uma forma só: null */
+  const textoPartes = (p) => {
+    const lista = formasPagas(p);
+    if (lista.length < 2) return null;
+    return lista.map((x, i) => `${i ? x.nome.toLowerCase().replace(/^pix$/, "Pix") : x.nome} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" + ");
   };
 
   /* Cada pedido sai com os campos calculados que as telas usam */
@@ -72,6 +85,7 @@ window.Fomito = window.Fomito || {};
     /* ...e o contrário (pagos pelo botão "Pagamento" antes da junção): as telas do Miguel leem "pagoAntes" */
     if (c.pagoAntecipado && !c.pagoAntes) c.pagoAntes = { em: c.pagoEm, por: c.pagoPor, ...(c.estorno ? { devolver: true, saiuDoCaixa: true } : {}) };
     c.aCobrar = aCobrar(c);
+    c.aReceber = aReceber(c); // 18/12: menos a parte paga antes (igual a aCobrar sem ela)
     return c;
   };
 
@@ -96,7 +110,9 @@ window.Fomito = window.Fomito || {};
   /* Revisão: no "Já foi pago", o caixa e o valor recebido ficam fora da comparação. Trocar um deles depois de "sem
      resposta" reenvia o MESMO pedido (o servidor devolve o que gravou) em vez de lançar outro com outra chave. */
   const criar = async (dados) => {
-    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado } } : dados;
+    /* Pago em partes (18/12): as formas e os valores de cada parte também (o caixa e o recebido ficam de fora) */
+    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado,
+      ...(dados.pagoAntes.pagamentos ? { pagamentos: dados.pagoAntes.pagamentos.map((x) => [x.forma, x.valor]) } : {}) } } : dados;
     const r = await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op), { comparar });
     return { ...completar(r), ...(r.repetido ? { repetido: true, ...(r.pagoNoCaixa ? { pagoNoCaixa: r.pagoNoCaixa } : {}) } : {}) };
   };
@@ -119,7 +135,8 @@ window.Fomito = window.Fomito || {};
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente na notificação e em Meus pedidos; fica registrado quem cancelou) */
   /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
-  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
+  /* caixa: o "Devolver de"; pago em partes (18/12): um objeto { forma: id do caixa } */
+  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa && typeof caixa === "object" ? { caixas: caixa } : caixa ? { caixa } : {}) });
 
   /** O motoboy sai com um ou mais pedidos prontos */
   const sairParaEntrega = async (nums) => (await Fomito.acao("POST", "/pedidos/sair", { nums })).map(completar);
@@ -128,7 +145,8 @@ window.Fomito = window.Fomito || {};
    * O motoboy entregou e recebeu: o pedido vira concluído e o pagamento
    * entra no caixa com o valor recebido e o troco (calculado no servidor).
    */
-  const concluirEntrega = async (num, { forma, recebido, ajuste = null, caixa = null }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, { forma, recebido, ajuste, caixa }));
+  /* pagamentos (17/12, receber em partes): [{ forma, valor, recebido, caixa }] no lugar de forma/recebido/caixa */
+  const concluirEntrega = async (num, { forma, recebido, ajuste = null, caixa = null, pagamentos = null }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, pagamentos ? { pagamentos, ajuste } : { forma, recebido, ajuste, caixa }));
 
   const STATUS = {
     novo:      { nome: "Novo", cor: "laranja", icone: "recebido" },
@@ -151,5 +169,5 @@ window.Fomito = window.Fomito || {};
   /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
   const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, aReceber, parteAberta, temParte, valorPago, formasPagas, textoFormas, textoPartes, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

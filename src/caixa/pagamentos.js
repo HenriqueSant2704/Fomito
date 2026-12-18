@@ -78,6 +78,7 @@ function remontarUm(linhas) {
   }
   if (d.recebido != null) p.recebido = d.recebido;
   if (d.troco != null) p.troco = d.troco;
+  if (d.taxaParte != null) p.taxaParte = d.taxaParte; // entrega recebida em partes: a fatia da taxa desta parte (17/12)
   if (d.ajuste) p.ajuste = d.ajuste;
   if (d.telefone) p.telefone = d.telefone;
   if (d.cliente) p.cliente = d.cliente;

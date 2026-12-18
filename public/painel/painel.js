@@ -533,7 +533,10 @@ function seloPagamento(p) {
   const a = p.ajustePedido;
   const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
   return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
-    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
+    /* 18/12 (Miguel): listinha simples (Total pago / Pix / Dinheiro) no lugar da frase */
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<div class="pilha gap-4 min-0" style="flex:1"><b>Já pago · não cobrar</b>${Fomito.pedidos.listaPago(p, { curto: true })}<span class="pequeno">${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}</span></div></div>` : "")
+    /* 18/12 (Miguel): pago só uma parte antes; o resto é cobrado na entrega ou na retirada */
+    + (Fomito.pedidos.parteAberta(p) > 0 ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("dinheiro", "ic--sm")}<div class="pilha gap-4 min-0" style="flex:1"><b>Pago só uma parte · cobrar ${moeda(Fomito.pedidos.aReceber(p))}</b>${Fomito.pedidos.listaPago(p, { curto: true })}<span class="pequeno">${Fomito.esc(p.adiantado.por)} às ${Fomito.pedidos.hora(p.adiantado.em)}</span></div></div>` : "");
 }
 
 /* Sem valores (Cozinha): no lugar do preço, quantos itens o pedido tem */
@@ -541,7 +544,7 @@ const qtdItensTexto = (n) => `<span class="pequeno fraco">${n} ${n === 1 ? "item
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
-  const cobrar = Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
+  const cobrar = Fomito.pedidos.aReceber(p); // com o desconto ou acréscimo do pedido, se houver (e sem a parte paga antes, 18/12)
   const pagamento = p.modo === "local"
     ? (p.pag
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - cobrar)}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
@@ -561,7 +564,7 @@ function cardPedido(p) {
       ${MOSTRAR_MENSAGENS_PEDIDO && p.whats && !["concluido", "cancelado"].includes(p.status) ? (p.whatsSit === "falhou"
         ? `<div class="pedido__whats pedido__whats--falhou" title="${Fomito.esc(p.whatsErro || "")}">${icone("whatsapp", "ic--sm")}<span>WhatsApp não chegou: ${p.whats}</span></div>`
         : `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp ${p.whatsSit === "entregue" || p.whatsSit === "lida" ? "chegou" : "enviado"}: ${p.whats}</span></div>`) : ""}
-      <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
+      <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(Fomito.pedidos.aCobrar(p))}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
         <span class="linha gap-6">
           ${p.status === "cancelado" ? (p.juntadoNo ? `<span class="tag tag--azul">Mesclado no #${p.juntadoNo.num}</span>` : `<span class="tag tag--vermelho">Cancelado</span>`) : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
@@ -785,7 +788,8 @@ const MOTIVOS_AJUSTE = {
 
 async function janelaPagamentoPedido(p) {
   if (!p || !podePagamento(p)) return;
-  const acao = Fomito.ajusteValor.permitido() ? await escolherAcaoPagamento(p) : "pagar";
+  /* Com parte paga antes (18/12), não há desconto nem acréscimo: vai direto para receber o que falta */
+  const acao = Fomito.ajusteValor.permitido() && !(Fomito.pedidos.parteAberta(p) > 0) ? await escolherAcaoPagamento(p) : "pagar";
   if (!acao) return;
   if (acao === "pagar") return registrarPagamentoPedido(p);
   if (acao === "remover") {
@@ -804,7 +808,8 @@ function resumoValorPedido(p) {
   return `<div class="pilha gap-4">
     <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
     ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
-    <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
+    ${Fomito.pedidos.parteAberta(p) > 0 ? `<div class="entre pequeno texto-verde"><span>Já pago antes (${Fomito.esc(Fomito.pedidos.textoFormas(p))})</span><span class="num">− ${moeda(Fomito.pedidos.parteAberta(p))}</span></div>` : ""}
+    <div class="entre"><span class="forte">${Fomito.pedidos.parteAberta(p) > 0 ? "Falta cobrar" : "Valor a cobrar"}</span><span class="preco">${moeda(Fomito.pedidos.aReceber(p))}</span></div>
   </div>`;
 }
 
@@ -893,22 +898,29 @@ async function janelaAjustePedido(p, tipo) {
 
 /** Administrador ou atendente: o cliente pagou antes do fim. O valor entra no caixa agora. */
 async function registrarPagamentoPedido(p) {
+  const parte = Fomito.pedidos.parteAberta(p); // 18/12: já pagou uma parte antes (cobra só o que falta)
+  const esperado = Fomito.pedidos.aReceber(p);
   const r = await janelaPagamento({
     titulo: `Registrar pagamento · pedido #${p.num}`,
     subtitulo: p.cliente,
-    total: Fomito.pedidos.aCobrar(p),
-    rotuloTotal: p.ajustePedido ? `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` : "Valor do pedido",
+    total: esperado,
+    rotuloTotal: parte > 0 ? `Falta cobrar (já pagou ${moeda(parte)} antes)` : p.ajustePedido ? `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` : "Valor do pedido",
     combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "",
     forma: p.pag || "",
     trocoCombinado: p.troco,
     botao: "Registrar pagamento",
     canal: p.modo === "entrega" ? "entrega" : "balcao", antecipado: !!p.painel, // lote 8: "Pago no app" só em pedido lançado pela loja
+    partes: true, // 18/12: o cliente pagou antes em mais de uma forma (ex.: R$ 17 no Pix e o resto em dinheiro)
+    restoDepois: p.modo === "entrega" ? "a entrega" : "a retirada", // 18/12: pagou só uma parte; o resto na entrega ou na retirada
   });
   if (!r) return;
   /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
-  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
+  const pago = await Fomito.pedidos.pagar(p.num, r.emPartes
+    ? { pagamentos: r.pagamentos, esperado, ...(r.parcial ? { parcial: true } : {}) }
+    : { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado });
   renderPedidos();
-  toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
+  if (Fomito.pedidos.parteAberta(pago) > 0) return toast(`Pedido #${p.num}: ${moeda(Fomito.pedidos.valorPago(pago))} pagos. Falta cobrar ${moeda(pago.aReceber)} na ${p.modo === "entrega" ? "entrega" : "retirada"}.`, "check");
+  toast(`Pagamento do pedido #${p.num} registrado: ${moeda(parte > 0 ? esperado : pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }
 
 /* Quadro de Pedidos mais largo que a tela: rola para o lado (setas, arrastar ou Shift + roda) */
@@ -1012,18 +1024,22 @@ function avisoProntoRetirada(p) {
 
 /* "Cliente retirou": como ele pagou no balcão. Convênio não cobra. */
 function janelaRetirada(p) {
-  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
+  const parte = p.pag === "convenio" ? 0 : Fomito.pedidos.parteAberta(p); // 18/12: pagou uma parte antes
+  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aReceber(p); // com o desconto ou acréscimo do pedido, se houver
   return janelaPagamento({
     titulo: `Confirmar retirada · pedido #${p.num}`,
     subtitulo: p.cliente,
     total,
-    ...(p.ajustePedido ? { rotuloTotal: `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` } : {}),
+    ...(parte > 0 ? { rotuloTotal: `Falta cobrar (já pagou ${moeda(parte)} antes)` } : p.ajustePedido ? { rotuloTotal: `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` } : {}),
     combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Confirmar retirada" : "Confirmar recebimento e retirada",
-    ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa, esperado: total }); // esperado: o valor mostrado (revisão da Etapa 3)
+    ajuste: p.pag !== "convenio" && !(parte > 0), // desconto ou valor a mais, com motivo (item 20); com parte paga antes, não
+    partes: p.pag !== "convenio", // 17/12: receber em partes (ex.: Pix + dinheiro), o mesmo envio da Frente de caixa
+  }).then((r) => r && (r.emPartes
+    ? { pagamentos: r.pagamentos, ajuste: r.ajuste, esperado: total }
+    : { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa, esperado: total })); // esperado: o valor mostrado (revisão da Etapa 3)
 }
 
 /**
@@ -1039,7 +1055,11 @@ function janelaRetirada(p) {
    ou nada enviado: fica aberta, com os campos, para tocar de novo (a mesma chave). Outro erro: fecha com { erro }.
    canal e antecipado (Etapa 5 · lote 8): as formas do canal no cadastro; avisarForma (lote 9c): avisa quando a forma
    informada foi desligada. */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, enviar = null, canal = "balcao", antecipado = false, avisarForma = true }) {
+/* partes (Miguel, 17/12): mostra "Receber em partes" (ex.: R$ 17 no Pix e R$ 100 em dinheiro, em-partes.js). Pronto, devolve
+   { emPartes: true, pagamentos: [{ forma, valor, recebido, caixa }], ajuste, valor, troco } no lugar de uma forma só. */
+/* restoDepois (Miguel, 18/12, pago só uma parte antes): ex. "a entrega". No modo em partes aparece "Deixar R$ X para a
+   entrega": devolve { emPartes: true, parcial: true, pagamentos } com as partes que somam MENOS que o total. */
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, enviar = null, canal = "balcao", antecipado = false, avisarForma = true, partes = false, restoDepois = "" }) {
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
@@ -1055,12 +1075,33 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const aj = AV.novo();
   const comAjuste = ajuste && !convenio;
   const valor = () => (valorEditavel ? arred(numero(r.valor)) : comAjuste ? AV.cobrado(aj, total) : total);
+  /* Receber em partes (17/12): ep = null (uma forma só) ou o estado das partes (Fomito.emPartes). r.forma, r.recebido e
+     r.caixa passam a ser a parte que está sendo digitada. */
+  const EP = Fomito.emPartes;
+  const podePartes = partes && !convenio && !valorEditavel && !descontoConvenio && !!EP;
+  let ep = null;
+  /* Por etapas (Miguel, 18/12: opções demais na mesma janela). 1 Valor (só quem pode cobrar outro valor), 2 Como vai pagar
+     (só onde dá para pagar em partes) e 3 Pagamento. Etapa sem escolha não aparece. modo: "uma" | "partes" | "parte"
+     (só uma parte agora, o resto na entrega ou na retirada: só com restoDepois). */
+  const ET = Fomito.etapasPag;
+  const temValor = comAjuste && AV.permitido();
+  const temComo = podePartes;
+  let modo = "uma";
+  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Só uma parte agora" };
+  const etapas = () => [
+    ...(temValor ? [{ id: "valor", nome: "Valor", resumo: moeda(valor()) }] : []),
+    ...(temComo ? [{ id: "como", nome: "Como vai pagar", resumo: NOME_MODO[modo] }] : []),
+    { id: "pagamento", nome: "Pagamento" },
+  ];
+  let etapa = etapas()[0].id;
+  const formaInicial = r.forma;
   /* Convênio pago em parte: quanto ficaria faltando (em aberto ou de desconto) */
   const falta = () => (descontoConvenio && valor() > 0 && valor() < total - 0.005 ? arred(total - valor()) : 0);
   const notas = () => { const v = valor(); return [...new Set([trocoCombinado, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const caixaAberto = () => !!Fomito.caixa.aberto();
   const problema = () => {
     if (!caixaAberto()) return "O caixa está fechado. Abra o caixa em Caixa › Caixas para registrar o pagamento.";
+    if (ep) return EP.problema(ep, r, CR, pessoa);
     if (comAjuste && AV.problema(aj, total)) return AV.problema(aj, total);
     if (!(valor() > 0)) return "Informe o valor.";
     if (valorEditavel && valor() > total + 0.005) return `O valor não pode ultrapassar ${moeda(total)}.`;
@@ -1073,6 +1114,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     return null;
   };
   const blocoTroco = () => {
+    if (ep) return EP.blocoDinheiro(ep, r, ep.soParte ? { resto: restoDepois } : undefined);
     if (r.forma !== "dinheiro") return "";
     if (!r.recebido) return `<div class="troco-caixa aviso-campo">${icone("info", "ic--sm")}<span>Campo obrigatório: o troco é calculado a partir do valor recebido.</span></div>`;
     const v = numero(r.recebido);
@@ -1081,11 +1123,39 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       : `<div class="troco-caixa"><span>Troco a devolver</span><strong class="num">${moeda(v - valor())}</strong></div>`;
   };
   const areaConfirmar = () => {
+    if (etapa === "como") return "";
+    if (etapa === "valor") {
+      const erroV = !caixaAberto() ? problema() : AV.problema(aj, total);
+      const mostrarV = erroV && (!caixaAberto() || (aj.aberto && String(aj.cobrado).trim() !== ""));
+      return `${mostrarV ? `<p class="form-erro">${erroV}</p>` : ""}
+        <button class="btn btn--primario btn--bloco" data-etapa-seguir ${erroV ? "disabled" : ""}>Continuar · cobrar ${moeda(valor())} ${icone("seta", "ic--sm")}</button>`;
+    }
+    if (ep && ep.soParte && !EP.coberto(ep) && !EP.fecha(ep, r)) return areaSoParte();
+    if (ep) {
+      const erroP = problema();
+      const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
+      return `${mostrarP ? `<p class="form-erro">${erroP}</p>` : ""}
+        <button class="btn btn--primario btn--bloco" data-confirmar ${erroP ? "disabled" : ""}>${icone(EP.fecha(ep, r) ? "check" : "mais", "ic--sm")} ${EP.rotulo(ep, r, botao)}</button>`;
+    }
     const erro = problema();
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) && !!r.forma || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
     const texto = comAjuste && AV.mudou(aj, total) ? `${botao} · ${moeda(valor())}` : falta() && r.quitar ? `${botao} e quitar` : botao;
     return `${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>${icone("check", "ic--sm")} ${texto}</button>`;
+  };
+  /* Pago só uma parte agora (18/12): o que ficaria para depois, contando a parte que está sendo digitada (se estiver certa) */
+  const digitadaOk = () => !!ep && !!r.forma && !EP.problema(ep, r, CR, pessoa) && EP.daForma(ep, r) > 0 && !EP.fecha(ep, r);
+  const restoQueFica = () => (ep ? arred(EP.falta(ep) - (digitadaOk() ? EP.daForma(ep, r) : 0)) : 0);
+  /* Etapa "Só uma parte agora": o botão principal registra o que foi pago e deixa o resto para a entrega ou a retirada;
+     "Pagou também em outra forma" guarda esta parte e pede a próxima (ex.: R$ 20 no Pix e R$ 10 em dinheiro agora) */
+  const areaSoParte = () => {
+    const erroP = problema();
+    const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
+    const pode = caixaAberto() && (digitadaOk() || (ep.partes.length > 0 && !r.forma));
+    const agora = arred(EP.pago(ep) + (digitadaOk() ? EP.daForma(ep, r) : 0));
+    return `${mostrarP && !(ep.partes.length && !r.forma) ? `<p class="form-erro">${erroP}</p>` : ""}
+      <button type="button" class="btn btn--primario btn--bloco btn-resto-depois" data-resto-depois ${pode ? "" : "disabled"}>${icone("check", "ic--sm")} ${pode ? `Confirmar ${moeda(agora)} agora · ${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}` : "Digite quanto o cliente pagou agora"}</button>
+      ${digitadaOk() ? `<button type="button" class="btn btn--contorno btn--bloco" data-confirmar>${icone("mais", "ic--sm")} Pagou também em outra forma</button>` : ""}`;
   };
   /* Convênio: pagou menos que o devido. A diferença fica em aberto (como antes) ou vira desconto e quita. */
   const blocoFalta = () => {
@@ -1103,6 +1173,32 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
           <input class="input" id="motivoDesconto" maxlength="200" placeholder="Ex.: arredondamento da conta autorizado pelo proprietário" value="${r.motivo.replace(/"/g, "&quot;")}"></div>` : ""}`;
   };
 
+  /* O quadro do valor: na etapa Valor, o valor do pedido; depois dela, o que vai ser cobrado (com o desconto ou o a mais) */
+  const caixaTotal = () => {
+    const outro = etapa !== "valor" && (ep ? Math.abs(ep.alvo - total) >= 0.005 : comAjuste && AV.mudou(aj, total));
+    const v = etapa === "valor" ? total : ep ? ep.alvo : valor();
+    return `<div class="receber__total"><span class="rotulo">${outro ? "Valor a cobrar" : rotuloTotal}</span><span class="preco">${moeda(v)}</span>${outro ? `<span class="pequeno suave">${Fomito.esc(rotuloTotal)} ${moeda(total)} · ${AV.rotuloMeio(arred(v - total))}</span>` : ""}${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>`;
+  };
+  /* Etapa "Como vai pagar": os botões grandes */
+  const corpoComo = () => ET.escolhas([
+    { id: "uma", icone: "check", titulo: "Uma forma só", texto: formaInicial && formaInicial !== "convenio" ? `Ex.: tudo no ${Fomito.nomeForma(formaInicial)}` : "Tudo no Pix, no cartão ou em dinheiro" },
+    { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
+    ...(restoDepois && !AV.mudou(aj, total) ? [{ id: "parte", icone: "relogio", titulo: "Só uma parte agora", texto: `Ex.: R$ 20,00 no Pix agora e o resto fica para ${restoDepois}` }] : []),
+  ]);
+  /* Muda de etapa. Voltar para Valor ou Como vai pagar desfaz o que foi digitado no pagamento. */
+  const irPara = (id) => {
+    etapa = id;
+    if (id !== "pagamento") { ep = null; modo = "uma"; r.forma = formaInicial; r.recebido = ""; r.caixa = CR.acertar(null, r.forma, pessoa); }
+  };
+  const escolherModo = (m) => {
+    modo = m;
+    etapa = "pagamento";
+    if (m === "uma") { ep = null; return; }
+    ep = EP.novo(valor(), comAjuste ? AV.paraEnviar(aj, total) : null);
+    if (m === "parte") Object.assign(ep, { soParte: true, semPadrao: true });
+    r.forma = ""; r.recebido = ""; r.caixa = null;
+  };
+
   return new Promise((resolver) => {
     const camada = document.createElement("div");
     camada.className = "sobreposicao sobreposicao--centro";
@@ -1116,8 +1212,10 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
           <div class="folha__topo"><div class="pilha gap-2"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-          <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
-          ${comAjuste ? AV.html(aj, total) : ""}
+          ${ET ? ET.barra(etapas(), etapa) : ""}
+          ${caixaTotal()}
+          ${etapa === "valor" ? AV.html(aj, total) : etapa === "como" ? corpoComo() : ep ? corpoPartes() : `
+          ${comAjuste && !temValor ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
             <div class="campo"><label for="valorPagamento" title="Para pagamento parcial, reduza o valor.">Valor pago pelo cliente agora</label>
               ${Fomito.campoMoeda(`<input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">`)}</div>` : ""}
@@ -1137,24 +1235,66 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
             </div>
             <div id="caixaTroco">${blocoTroco()}</div>` : ""}
           ${observacao ? `<div class="campo"><label for="obsPagamento">Observação <span class="fraco">(opcional)</span></label><input class="input" id="obsPagamento" maxlength="200" value="${r.obs.replace(/"/g, "&quot;")}"></div>` : ""}
+`}
+          ${etapa !== etapas()[0].id ? ET.voltar() : ""}
           <div id="areaConfirmar">${areaConfirmar()}</div>
         </div>`;
     };
     function botoesNotas() {
+      if (ep) {
+        const v = EP.falta(ep);
+        const ns = [...new Set([Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n > v + 0.005).slice(0, 3);
+        return `<button data-nota="${v}">Valor que falta</button>${ns.map((n) => `<button data-nota="${n}">${moeda(n)}</button>`).join("")}`;
+      }
       return `<button data-nota="${valor()}">Valor exato</button>
         ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}${n === trocoCombinado ? " (combinado)" : ""}</button>`).join("")}`;
+    }
+    /* Modo "Receber em partes": a lista das partes, e (enquanto falta) a forma, o caixa e o valor da próxima parte */
+    function corpoPartes() {
+      /* Só uma parte agora: a caixinha "Pago agora" só aparece depois da 1ª forma guardada */
+      const topo = ep.soParte && !ep.partes.length ? "" : EP.html(ep, { titulo: ep.soParte ? "Pago agora" : "Mais de uma forma", sair: "" });
+      if (EP.coberto(ep)) return topo;
+      const nomeForma = r.forma ? Fomito.nomeForma(r.forma) : "";
+      return `${topo}
+        <div class="campo"><span class="rotulo-campo">${ep.soParte ? (ep.partes.length ? "Em que outra forma?" : "Em que forma o cliente pagou agora?") : ep.partes.length ? "Forma da próxima parte" : "Forma da primeira parte"}</span>
+          <div class="formas-painel">
+            ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${Fomito.esc(f.nome)}</span></button>`).join("")}
+          </div></div>
+        ${r.forma ? CR.html(r.forma, pessoa, r.caixa) : ""}
+        ${EP.campoValor(ep, r, ep.soParte ? { rotulo: `Quanto o cliente pagou no ${nomeForma} agora?`, ajuda: `O resto fica para ${restoDepois}.` } : undefined)}
+        ${r.forma === "dinheiro" ? `
+          <div class="campo"><label for="recebidoPagamento">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
+            ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}
+            <div class="notas" id="notasPagamento">${botoesNotas()}</div>
+          </div>
+          <div id="caixaTroco">${blocoTroco()}</div>` : ""}`;
     }
     const parcial = () => {
       if ($("#caixaTroco", camada)) $("#caixaTroco", camada).innerHTML = blocoTroco();
       if ($("#notasPagamento", camada)) $("#notasPagamento", camada).innerHTML = botoesNotas();
       $("#areaConfirmar", camada).innerHTML = areaConfirmar();
       $("#recebidoPagamento", camada)?.classList.toggle("input--pendente", !r.recebido);
-      if (comAjuste) AV.atualizar(camada, aj, total);
+      if (comAjuste && !ep) AV.atualizar(camada, aj, total);
     };
     /* Muda a escolha "em aberto / desconto" sem tirar o cursor do campo de valor */
     const desenharFalta = () => { const el = $("#blocoFalta", camada); if (el && !el.contains(document.activeElement)) el.innerHTML = blocoFalta(); };
     const confirmar = async () => {
-      if (problema() || enviado) return;
+      if (etapa !== "pagamento" || problema() || enviado) return;
+      if (ep) {
+        /* Parte que não fecha a conta: fica na lista e a próxima forma recebe o que falta */
+        if (!EP.coberto(ep)) {
+          const fechou = EP.fecha(ep, r);
+          const parte = EP.adicionar(ep, r, CR.agora().find((k) => k.id === r.caixa)?.nome);
+          r.caixa = null;
+          if (!fechou) {
+            desenhar();
+            toast(`${moeda(parte.valor)} no ${Fomito.nomeForma(parte.forma).toLowerCase().replace(/^pix$/, "Pix")} adicionado. Falta receber ${moeda(EP.falta(ep))}.`, "check");
+            return $("[data-forma]", camada)?.focus();
+          }
+        }
+        enviado = true;
+        return fechar({ emPartes: true, pagamentos: EP.paraEnviar(ep), ajuste: ep.ajuste, valor: ep.alvo, troco: EP.trocoTotal(ep), forma: "misto", caixa: null });
+      }
       enviado = true; // um clique só
       const resultado = {
         forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(), caixa: convenio ? null : r.caixa,
@@ -1173,16 +1313,45 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
         enviando = false;
       }
     };
+    /* Etapa Valor → a próxima (Como vai pagar ou, sem ela, o pagamento numa forma só) */
+    const seguir = () => {
+      if (etapa !== "valor") return;
+      const erro = !caixaAberto() ? problema() : AV.problema(aj, total);
+      if (erro) return toast(erro, "info");
+      if (temComo) etapa = "como"; else escolherModo("uma");
+      desenhar();
+      $("[data-modo-pag], [data-forma]", camada)?.focus();
+    };
     desenhar();
     camada.addEventListener("click", (e) => {
       if (e.target === camada || e.target.closest("[data-fechar]")) return enviando ? toast("Aguarde: o pagamento ainda está sendo enviado.", "info") : fechar(null);
-      const acao = comAjuste ? AV.clique(e, aj) : null;
+      if (e.target.closest("[data-etapa-seguir]")) return seguir();
+      const ir = e.target.closest("[data-etapa-ir]");
+      if (ir && !enviado) { irPara(ir.dataset.etapaIr); return desenhar(); }
+      if (e.target.closest("[data-etapa-voltar]") && !enviado) {
+        const lista = etapas().map((x) => x.id);
+        irPara(lista[Math.max(0, lista.indexOf(etapa) - 1)]);
+        return desenhar();
+      }
+      const md = e.target.closest("[data-modo-pag]");
+      if (md) { escolherModo(md.dataset.modoPag); desenhar(); return $("[data-forma]", camada)?.focus(); }
+      if (e.target.closest("[data-resto-depois]") && ep && !enviado) {
+        /* A parte digitada (se estiver certa) entra na lista; o resto fica para a entrega ou a retirada */
+        if (digitadaOk()) EP.adicionar(ep, r, CR.agora().find((k) => k.id === r.caixa)?.nome);
+        if (!ep.partes.length || EP.coberto(ep)) return desenhar();
+        enviado = true;
+        return fechar({ emPartes: true, parcial: true, pagamentos: EP.paraEnviar(ep), ajuste: null, valor: EP.pago(ep), resto: EP.falta(ep), troco: EP.trocoTotal(ep), forma: "misto", caixa: null });
+      }
+      if (e.target.closest("[data-partes-sair]")) { irPara(temComo ? "como" : "pagamento"); return desenhar(); }
+      const rem = e.target.closest("[data-parte-remover]");
+      if (rem && ep) { ep.partes.splice(Number(rem.dataset.parteRemover), 1); return desenhar(); }
+      const acao = comAjuste && !ep && etapa !== "como" ? AV.clique(e, aj) : null;
       if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
       if (acao === "parcial") return parcial();
       const q = e.target.closest("[data-quitar]");
       if (q) { r.quitar = q.dataset.quitar === "1"; $("#blocoFalta", camada).innerHTML = blocoFalta(); parcial(); return r.quitar && $("#motivoDesconto", camada)?.focus(); }
       const f = e.target.closest("[data-forma]");
-      if (f) { r.forma = f.dataset.forma; r.recebido = ""; r.caixa = CR.acertar(r.caixa, r.forma, pessoa); return desenhar(); }
+      if (f) { r.forma = f.dataset.forma; r.recebido = ""; if (ep) ep.valor = ""; r.caixa = CR.acertar(r.caixa, r.forma, pessoa); desenhar(); return $("#valorParte, #recebidoPagamento", camada)?.focus(); }
       const cx = e.target.closest("[data-caixa-receber]");
       if (cx) { r.caixa = Number(cx.dataset.caixaReceber); return desenhar(); }
       const nota = e.target.closest("[data-nota]");
@@ -1190,13 +1359,14 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       if (e.target.closest("[data-confirmar]")) confirmar();
     });
     camada.addEventListener("input", (e) => {
-      if (comAjuste && AV.digitou(e, aj)) return parcial();
+      if (ep && e.target.id === "valorParte") { ep.valor = e.target.value; return parcial(); }
+      if (comAjuste && !ep && AV.digitou(e, aj)) return parcial();
       if (e.target.id === "recebidoPagamento") { r.recebido = e.target.value; parcial(); }
       if (e.target.id === "valorPagamento") { r.valor = e.target.value; desenharFalta(); parcial(); }
       if (e.target.id === "motivoDesconto") { r.motivo = e.target.value; parcial(); }
       if (e.target.id === "obsPagamento") r.obs = e.target.value;
     });
-    camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) confirmar(); });
+    camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) (etapa === "valor" ? seguir() : confirmar()); });
   });
 }
 

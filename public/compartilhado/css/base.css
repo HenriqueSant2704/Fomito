@@ -745,3 +745,44 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .alinha-fim { align-items: flex-end !important; }
 .largura-total { width: 100% !important; }
 .margem-0 { margin: 0 !important; }
+
+/* Receber em partes (17/12, em-partes.js): a lista das formas já adicionadas e o "Falta receber" */
+.btn-partes { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.partes-pag { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px dashed var(--roxo-medio); border-radius: var(--raio-md); background: var(--superficie); }
+.partes-pag__topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.partes-pag__linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--raio-sm); background: var(--superficie-2); }
+.partes-pag__falta { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: var(--raio-sm); background: var(--creme); color: var(--laranja-escuro); font-weight: 600; }
+.partes-pag__falta--ok { background: var(--verde-claro); color: var(--verde-escuro); }
+
+/* Janela de pagamento por etapas (18/12, etapas-pagamento.js): a barra 1 Valor › 2 Como vai pagar › 3 Pagamento
+   e os botões grandes da etapa "Como vai pagar" */
+.passos-pag { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.passos-pag__item { flex: 1; min-width: 0; }
+.passos-pag__botao { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border-radius: var(--raio-md); background: var(--superficie-2); border: 1px solid transparent; text-align: left; color: var(--texto-suave); font: inherit; }
+button.passos-pag__botao { cursor: pointer; }
+button.passos-pag__botao:hover { border-color: var(--roxo-medio); }
+.passos-pag__num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 700; background: var(--superficie); border: 1.5px solid var(--borda-forte); }
+.passos-pag__txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.passos-pag__nome { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.passos-pag__resumo { font-size: 12px; color: var(--roxo); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.passos-pag__item--atual .passos-pag__botao { background: var(--roxo-claro); color: var(--roxo); border-color: var(--roxo); }
+.passos-pag__item--atual .passos-pag__num { background: var(--roxo); border-color: var(--roxo); color: #fff; }
+.passos-pag__item--feita .passos-pag__num { background: var(--verde-claro); border-color: var(--verde-escuro); color: var(--verde-escuro); }
+.passos-pag__item--feita .passos-pag__botao { color: var(--texto); }
+.modos-pag { display: flex; flex-direction: column; gap: 10px; }
+.modo-pag { padding: 14px 16px; cursor: pointer; }
+.modo-pag__txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.modo-pag__seta { color: var(--texto-suave); flex: none; }
+.modo-pag:hover .opcao__icone { background: var(--roxo-claro); color: var(--roxo); }
+.etapa-titulo { margin: 0; font-size: 15px; font-weight: 700; }
+.etapa-voltar { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+/* Celular: a etapa atual mostra o nome; as feitas, só o que foi escolhido; as próximas, só o número */
+@media (max-width: 640px) {
+  .passos-pag__item { flex: 0 1 auto; }
+  .passos-pag__item--atual { flex: 1 0 auto; }
+  .passos-pag__botao { padding: 6px 8px; gap: 6px; min-height: 40px; }
+  .passos-pag__item--feita .passos-pag__nome { display: none; }
+  .passos-pag__item:not(.passos-pag__item--atual):not(.passos-pag__item--feita) .passos-pag__txt { display: none; }
+  .passos-pag__nome { font-size: 13px; }
+  .passos-pag__resumo { font-size: 12px; }
+}
