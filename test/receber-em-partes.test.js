@@ -91,7 +91,8 @@ test('receber em partes (retirada e entrega) e o detalhe da movimentação', { s
     assert.equal(doPedido.length, 2);
     assert.ok(doPedido.every((x) => x.tipo === 'entrega' && x.por === 'Leo'));
     /* Visão geral e relatórios: a entrega paga em duas formas conta como UMA venda, com o valor inteiro */
-    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    /* O dia da loja (o do turno aberto), não o do relógio: de manhã, antes de abrir, o turno ainda é o de ontem (18/12) */
+    const hoje = require('../src/caixa/ponte').diaDoTurno((await db.query('SELECT dados FROM caixas WHERE aberto')).rows[0]);
     const n = (await require('../src/caixa/vendas').doPeriodo({ de: hoje, ate: hoje })).numeros;
     const venda = n.vendas.filter((v) => v.pedido === p.num);
     assert.equal(venda.length, 1, 'um pedido só');

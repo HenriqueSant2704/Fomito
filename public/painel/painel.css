@@ -337,6 +337,12 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .pedido__situacao .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
 .pedido__situacao--pronto { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .pedido__situacao--concluido { background: var(--verde-claro); color: var(--verde-escuro); }
+/* Já pago (18/12): Total pago e uma linha por forma */
+.pago-lista { display: flex; flex-direction: column; gap: 2px; }
+.pago-lista__linha { display: flex; justify-content: space-between; gap: 10px; }
+.pago-lista__linha > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.pago-lista__linha small { font-size: 11px; opacity: .85; }
+.pago-lista__total { font-weight: 700; border-bottom: 1px solid currentColor; border-bottom-color: color-mix(in srgb, currentColor 25%, transparent); padding-bottom: 2px; margin-bottom: 2px; }
 /* Aguardando pagamento (mesa servida, conta aberta) e "Pediu a conta" */
 .pedido__situacao--pagamento { background: var(--azul-claro); color: var(--azul); }
 .pedido__situacao--conta { background: var(--azul-claro); color: var(--azul); }
