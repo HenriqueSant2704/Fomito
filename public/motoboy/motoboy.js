@@ -75,6 +75,14 @@ function blocoCobrar(p) {
       <div class="cobrar__texto"><span class="forte">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega · ${pedidos.textoPartes(p) || forma(p.pagoCom)?.nome || p.pagoCom || "-"}</span></div>
       <span class="cobrar__valor"><s>${moeda(pedidos.valorPago(p))}</s></span>
     </div>`;
+  /* Pago só uma parte na loja (Miguel, 18/12): ex.: R$ 80 no Pix antes; o motoboy cobra só o resto, em qualquer forma */
+  const parte = pedidos.parteAberta(p);
+  if (parte > 0) return `
+    <div class="cobrar cobrar--parte">
+      <span class="cobrar__icone">${icone("dinheiro", "ic--sm")}</span>
+      <div class="cobrar__texto"><span class="forte">Cobrar só o que falta</span><span class="pequeno">O cliente já pagou ${moeda(parte)} na loja (${Fomito.esc(pedidos.textoFormas(p))}). Total do pedido ${moeda(p.aCobrar)}.</span></div>
+      <span class="cobrar__valor">${moeda(p.aReceber)}</span>
+    </div>`;
   const dinheiro = p.pag === "dinheiro";
   const sub = dinheiro
     ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente informou que não precisa de troco")
@@ -190,18 +198,19 @@ function abaRota() {
 function abaFeitas() {
   const lista = minhasEntregues();
   if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
-  const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
+  const naLoja = (p) => (p.adiantado && !p.pagoAntes ? Number(p.adiantado.valor) || 0 : 0); // 18/12: parte paga antes, na loja
+  const cobradoDe = (p) => Math.round(((p.ajusteValor?.cobrado ?? p.total) - naLoja(p)) * 100) / 100; // com desconto (item 20), vale o que foi cobrado
   const total = lista.reduce((s, p) => s + (p.pagoAntes ? 0 : cobradoDe(p)), 0); // pago antes, na loja: não passou pela mão dele
   return `
     ${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}
     <section class="acerto">
-      <div class="entre"><span class="rotulo">Resumo do dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${lista.some((p) => p.pagoAntes) ? `você recebeu ${moeda(total)}` : moeda(total)}</span></div>
+      <div class="entre"><span class="rotulo">Resumo do dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${lista.some((p) => p.pagoAntes || naLoja(p)) ? `você recebeu ${moeda(total)}` : moeda(total)}</span></div>
       <div>
         ${lista.map((p) => `
           <div class="feita" data-ver-entrega="${p.num}" role="button" tabindex="0">
             <span class="feita__icone">${icone("check", "ic--sm")}</span>
             <div class="pilha gap-0 flex-1 min-0"><span class="forte corta">#${p.num} · ${p.bairro}</span><span class="pequeno suave corta">${p.rua} · ${pedidos.hora(p.entregueEm)}</span></div>
-            <div class="pilha gap-0 alinha-fim"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor?.diferenca ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${p.pagoAntes ? "já pago na loja" : `${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}`}</span></div>
+            <div class="pilha gap-0 alinha-fim"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor?.diferenca ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${p.pagoAntes ? "já pago na loja" : naLoja(p) ? `o resto · ${moeda(naLoja(p))} pago na loja` : `${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}`}</span></div>
           </div>`).join("")}
       </div>
     </section>`;
@@ -223,7 +232,7 @@ function abrirDetalheEntrega(num) {
       </div>
       <div class="pilha gap-2" style="border-top:1px solid var(--borda);padding-top:10px">
         ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
-        ${p.pagoAntes ? `<span class="pequeno"><b>Já estava pago</b>: o cliente pagou na loja antes da entrega (${pedidos.textoPartes(p) || forma(p.pagoCom)?.nome || "-"}). Nada foi cobrado na entrega.</span>` : `<span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>`}
+        ${p.pagoAntes ? `<span class="pequeno"><b>Já estava pago</b>: o cliente pagou na loja antes da entrega (${pedidos.textoPartes(p) || forma(p.pagoCom)?.nome || "-"}). Nada foi cobrado na entrega.</span>` : `<span class="pequeno">Pago com <b>${pedidos.textoPartes(p) || forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>`}
         <span class="pequeno suave">Saiu às ${pedidos.hora(p.saiuEm)} · entregue às ${pedidos.hora(p.entregueEm)}</span>
       </div>
       <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>
@@ -336,7 +345,8 @@ function abrirRecebimento(num) {
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const convenio = p.pag === "convenio";
-  const base = convenio ? p.total : p.aCobrar; // com o desconto ou acréscimo dado pelo administrador no pedido, se houver
+  const parte = convenio ? 0 : pedidos.parteAberta(p); // 18/12: o cliente já pagou uma parte na loja (cobra só o resto, sem desconto)
+  const base = convenio ? p.total : p.aReceber; // com o desconto ou acréscimo dado pelo administrador no pedido, se houver
   const valor = () => (convenio ? base : AV.cobrado(aj, base)); // o que o cliente paga agora
   /* Receber em partes (Miguel, 17/12): ex.: R$ 17 no Pix e R$ 100 em dinheiro (em-partes.js). ep = null: uma forma só */
   const EP = Fomito.emPartes;
@@ -409,7 +419,7 @@ function abrirRecebimento(num) {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha gap-2"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : ep && Math.abs(ep.alvo - base) >= 0.005 ? `Valor combinado (pedido ${moeda(base)})` : "Valor do pedido"}</span><span class="preco">${moeda(ep ? ep.alvo : base)}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
+        <div class="receber__total"><span class="rotulo">${parte > 0 ? `Falta cobrar · o cliente já pagou ${moeda(parte)} na loja (${Fomito.esc(pedidos.textoFormas(p))})` : p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : ep && Math.abs(ep.alvo - base) >= 0.005 ? `Valor combinado (pedido ${moeda(base)})` : "Valor do pedido"}</span><span class="preco">${moeda(ep ? ep.alvo : base)}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
         ${ep ? corpoPartes() : `${convenio ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `${combinadaVale ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(p.pag))} foi desligada; escolha outra.</span></div>`}
         <div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>
           <div class="formas">
@@ -420,7 +430,7 @@ function abrirRecebimento(num) {
           </div>
         </div>
         ${CR.html(r.forma, eu, r.caixa)}
-        ${AV.html(aj, base)}`}
+        ${parte > 0 ? "" : AV.html(aj, base)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
             ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}

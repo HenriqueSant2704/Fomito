@@ -39,13 +39,21 @@ window.Fomito = window.Fomito || {};
   const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
   /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.
       Use em toda tela que mostra o valor pago (cartão, detalhe, motoboy, cupom, app do cliente). */
-  const valorPago = (p) => p.ajusteValor?.cobrado ?? aCobrar(p);
+  /* Pago só uma parte antes (Miguel, 18/12): ex.: R$ 80 no Pix antes e os R$ 20 que faltam na entrega ou na retirada.
+     O pedido guarda adiantado { valor, pagamentos, em, por }. temParte: ainda não foi concluído (na conclusão, as partes de
+     antes e as de agora vão para pagamentos[]); parteAberta: o valor já pago que sai da cobrança (aReceber). */
+  const temParte = (p) => !!p.adiantado && p.status !== "concluido" && !p.pagamentos?.length;
+  const parteAberta = (p) => (temParte(p) && p.status !== "cancelado" ? Number(p.adiantado.valor) || 0 : 0);
+  /** O que falta cobrar (motoboy, retirada, Registrar pagamento): o valor a cobrar menos a parte paga antes */
+  const aReceber = (p) => (p.semValores ? null : Math.round((aCobrar(p) - parteAberta(p)) * 100) / 100);
+  const valorPago = (p) => (temParte(p) ? Number(p.adiantado.valor) || 0 : p.ajusteValor?.cobrado ?? aCobrar(p));
 
   /* Etapa 3: as formas do pagamento já recebido. A venda da Frente de caixa e a retirada paga em várias formas guardam
      pagamentos[] (pagoCom = "misto" com mais de uma); as outras, só a forma em pagoCom. [{ forma, nome, valor, recebido, troco }] */
   const nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || Fomito.caixa?.FORMAS_TODAS?.[id] || id);
   const formasPagas = (p) => (Array.isArray(p.pagamentos) && p.pagamentos.length
     ? p.pagamentos
+    : temParte(p) ? p.adiantado.pagamentos || []
     : p.pagoCom && p.pagoCom !== "misto" ? [{ forma: p.pagoCom, valor: valorPago(p), recebido: p.recebido, troco: p.trocoDado }] : [])
     .map((x) => ({ ...x, nome: nomeForma(x.forma) }));
   /** Texto curto: "pix", "cartão de crédito" ou "misto (dinheiro R$ 20,00 · Pix R$ 15,00)" */
@@ -60,7 +68,7 @@ window.Fomito = window.Fomito || {};
   const listaPago = (p, { curto = false } = {}) => { // curto: no cartão, sem o "recebeu / troco"
     const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const linhas = formasPagas(p).map((x) => `<div class="pago-lista__linha"><span>${esc(x.nome)}${!curto && x.forma === "dinheiro" && x.recebido != null && Number(x.troco) > 0 ? `<small>recebeu ${Fomito.moeda(Number(x.recebido))}, troco ${Fomito.moeda(Number(x.troco))}</small>` : ""}</span><span class="num">${Fomito.moeda(Number(x.valor) || 0)}</span></div>`).join("");
-    return `<div class="pago-lista"><div class="pago-lista__linha pago-lista__total"><span>${p.pag === "convenio" ? "Total no convênio" : "Total pago"}</span><span class="num">${Fomito.moeda(valorPago(p))}</span></div>${linhas}</div>`;
+    return `<div class="pago-lista"><div class="pago-lista__linha pago-lista__total"><span>${p.pag === "convenio" ? "Total no convênio" : "Total pago"}</span><span class="num">${Fomito.moeda(valorPago(p))}</span></div>${linhas}${parteAberta(p) > 0 ? `<div class="pago-lista__linha pago-lista__falta"><span>Falta cobrar</span><span class="num">${Fomito.moeda(aReceber(p))}</span></div>` : ""}</div>`;
   };
   /** Pago em mais de uma forma (18/12): "Pix R$ 17,00 + dinheiro R$ 100,00"; uma forma só: null */
   const textoPartes = (p) => {
@@ -85,6 +93,7 @@ window.Fomito = window.Fomito || {};
     /* ...e o contrário (pagos pelo botão "Pagamento" antes da junção): as telas do Miguel leem "pagoAntes" */
     if (c.pagoAntecipado && !c.pagoAntes) c.pagoAntes = { em: c.pagoEm, por: c.pagoPor, ...(c.estorno ? { devolver: true, saiuDoCaixa: true } : {}) };
     c.aCobrar = aCobrar(c);
+    c.aReceber = aReceber(c); // 18/12: menos a parte paga antes (igual a aCobrar sem ela)
     return c;
   };
 
@@ -168,5 +177,5 @@ window.Fomito = window.Fomito || {};
   /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
   const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, textoPartes, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, aReceber, parteAberta, temParte, valorPago, formasPagas, textoFormas, textoPartes, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

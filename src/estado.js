@@ -32,6 +32,8 @@ const pedidoParaCliente = (r) => {
   if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
   /* Mesclar pedidos (11/12): o cliente vê qual pedido entrou em qual; quem mesclou fica com a equipe */
+  /* Pago só uma parte antes (18/12): o cliente vê quanto e em que forma; quem recebeu fica com a equipe */
+  if (p.adiantado) p.adiantado = { valor: p.adiantado.valor, em: p.adiantado.em, pagamentos: (p.adiantado.pagamentos || []).map((x) => ({ forma: x.forma, valor: x.valor })) };
   if (p.juntadoNo) p.juntadoNo = { num: p.juntadoNo.num, em: p.juntadoNo.em };
   if (Array.isArray(p.juntados)) p.juntados = p.juntados.map((j) => ({ num: j.num, em: j.em }));
   return p;

@@ -802,7 +802,7 @@ function frContas() {
     .sort((a, b) => (b.pediuConta ? 1 : 0) - (a.pediuConta ? 1 : 0) || (a.pediuConta ? (a.contaPedidaEm || 0) - (b.contaPedidaEm || 0) : (a.abertaEm || 0) - (b.abertaEm || 0)))
     .map((c) => ({ chave: `mesa:${c.mesa}`, tipo: "mesa", id: c.mesa, c }));
   const retiradas = Fomito.pedidos.lista()
-    .filter((p) => p.modo === "local" && p.origem !== "frente" && ["novo", "preparo", "pronto"].includes(p.status) && !Fomito.pedidos.pagoAntes(p) && !p.pagoCom && p.pag !== "convenio")
+    .filter((p) => p.modo === "local" && p.origem !== "frente" && ["novo", "preparo", "pronto"].includes(p.status) && !Fomito.pedidos.pagoAntes(p) && !p.pagoCom && p.pag !== "convenio" && !p.adiantado) // 18/12: com parte paga, recebe em Pedidos
     .sort((a, b) => a.criadoEm - b.criadoEm)
     .map((p) => ({ chave: `pedido:${p.num}`, tipo: "pedido", id: p.num, p }));
   return [...mesas, ...retiradas];
@@ -821,7 +821,7 @@ function frAlvoConta() {
     return { tipo: "mesa", c, titulo: Fomito.comandas.mesaTexto(c.mesa), total: frArred(Fomito.comandas.totalComServico(c)), recebendo: frRecebendoOutro(c) }; // lote 9: com o serviço
   }
   const p = Fomito.pedidos.doNumero(k.id);
-  if (!p || !["novo", "preparo", "pronto"].includes(p.status) || Fomito.pedidos.pagoAntes(p) || p.pagoCom) return null;
+  if (!p || !["novo", "preparo", "pronto"].includes(p.status) || Fomito.pedidos.pagoAntes(p) || p.pagoCom || p.adiantado) return null; // 18/12: com parte paga, não
   const a = p.ajustePedido;
   const dif = Fomito.pedidos.difAjuste(p);
   return {

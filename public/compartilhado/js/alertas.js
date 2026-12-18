@@ -162,6 +162,13 @@ window.Fomito = window.Fomito || {};
     const pago = !!(pedido.pagoAntecipado || pedido.pagoAntes); // pago antes da entrega ou da retirada
     /* O que entrou no caixa: o "outro valor" do pagamento, senão o valor a cobrar (igual a Fomito.pedidos.valorPago) */
     const valorPago = pedido.ajusteValor?.cobrado ?? cobrar;
+    /* Pago só uma parte antes (Miguel, 18/12): a notinha mostra o que já foi pago e quanto falta cobrar */
+    const parte = !pago && pedido.adiantado && !["concluido", "cancelado"].includes(pedido.status) && !(Array.isArray(pedido.pagamentos) && pedido.pagamentos.length) ? pedido.adiantado : null;
+    const linhasParte = parte ? [
+      { col: [["Pago antes"], ["- " + valor(Number(parte.valor) || 0)]] },
+      ...(parte.pagamentos || []).map((x) => ({ col: [[`  ${Fomito.formaPag(x.forma)?.nome || x.forma}`], [valor(Number(x.valor) || 0)]] })),
+      { col: [["A COBRAR"], ["R$ " + valor(Math.round((cobrar - (Number(parte.valor) || 0)) * 100) / 100)]] },
+    ] : [];
     /* Etapa 3: pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas): o cupom
        mostra o valor pago, cada forma e, no dinheiro, o recebido e o troco. O convênio continua com "NAO COBRAR". */
     const partesPagas = !pago && pedido.pag !== "convenio" && Array.isArray(pedido.pagamentos) && pedido.pagamentos.length ? pedido.pagamentos : null;
@@ -193,7 +200,8 @@ window.Fomito = window.Fomito || {};
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
       ...(linhasPagas || [
       /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
-      ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, ...(pago ? [] : [{ col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }])] : []),
+      ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, ...(pago || parte ? [] : [{ col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }])] : []),
+      ...linhasParte,
       /* Pedido já pago: em vez de "A COBRAR", o valor que foi pago */
       ...(pago ? [{ col: [["PAGO"], ["R$ " + valor(valorPago)]] }] : []),
       { t: linha },
