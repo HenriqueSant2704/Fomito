@@ -507,6 +507,9 @@ async function partesDaVenda(m, usuario, c = db) {
       id: Number(linhas[0].id), forma: p0.forma, valor: linhas.reduce((s, x) => s + Number(x.valor), 0), caixa: p0.caixa, caixaNome: p0.caixa_nome,
       ...(d.recebido != null ? { recebido: d.recebido } : {}), ...(d.troco != null ? { troco: d.troco } : {}),
       por: p0.usuario, hora: d.hora ?? null, esta: ref === m.detalhes.ref, podeAbrir,
+      /* 18/12: a parte paga antes da retirada/entrega e quanto dela é taxa de entrega (a linha "Taxa de entrega · …") */
+      ...(d.antecipado ? { antecipado: true } : {}),
+      ...(linhas.length > 1 ? { taxa: linhas.filter((x) => x !== p0).reduce((s, x) => s + Number(x.valor), 0) } : {}),
     };
   });
   let cliente = null;
@@ -519,7 +522,9 @@ async function partesDaVenda(m, usuario, c = db) {
     const { rows: [k] } = await c.query("SELECT dados->>'nome' AS nome, dados->>'pessoa' AS pessoa FROM comandas WHERE numero = $1", [Number(m.comanda)]);
     cliente = k?.pessoa || k?.nome || null;
   }
-  return { total: partes.reduce((s, x) => s + x.valor, 0), partes, cliente: cliente ? String(cliente).replace(/^Balcão · /, '') : null, telefone, pedido: m.pedido ?? null, comanda: m.comanda ?? null };
+  /* Desconto ou valor a mais da venda (fica no lançamento da 1ª parte): o detalhe de qualquer parte mostra */
+  const ajuste = rows.map((x) => x.detalhes?.ajuste).find((a) => a && Number(a.diferenca)) || null;
+  return { total: partes.reduce((s, x) => s + x.valor, 0), partes, ...(ajuste ? { ajuste } : {}), cliente: cliente ? String(cliente).replace(/^Balcão · /, '') : null, telefone, pedido: m.pedido ?? null, comanda: m.comanda ?? null };
 }
 
 /* O comprovante é do movimento ou do repasse dele (os dois lados do repasse mostram o mesmo) */

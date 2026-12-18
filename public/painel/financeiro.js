@@ -270,6 +270,22 @@ const textoJuntoMov = (m) => (m.recebidoJunto
   ? Fomito.pedidos.textoJunto(m.recebidoJunto, m.pedido != null ? { tipo: "pedido", id: m.pedido } : { tipo: "mesa", numero: m.comanda })
   : "");
 
+/* Pago antes (teste completo, 18/12): o lançamento do pagamento antecipado guarda " · pagamento antecipado" no fim da
+   descrição. Na tela, a descrição sai sem esse pedaço e ganha a etiqueta "Pago antes" (o mesmo selo de Pedidos). */
+const SUFIXO_ANTES_MOV = / · pagamento antecipado$/;
+const descMov = (m) => String(m.descricao ?? "").replace(SUFIXO_ANTES_MOV, "");
+const pagoAntesMov = (m) => !!m.detalhes?.antecipado || SUFIXO_ANTES_MOV.test(String(m.descricao ?? ""));
+const TAG_ANTES_MOV = `<span class="tag tag--verde sem-quebra" title="Pago antes da retirada ou da entrega" data-pago-antes>Pago antes</span>`;
+/* Desconto ou valor a mais ("Cobrar outro valor"): fica no lançamento (na venda em partes, no da 1ª parte) */
+function linhasAjusteMov(aj) {
+  const dif = Math.round(Number(aj?.diferenca) * 100);
+  if (!dif) return "";
+  const total = Math.round(Number(aj.total) * 100);
+  const lin = (rotulo, valor) => `<div class="entre"><span class="suave">${rotulo}</span><span>${valor}</span></div>`;
+  return lin(dif < 0 ? "Desconto" : "Cobrado a mais", `${dif < 0 ? "−" : "+"} ${moedaC(Math.abs(dif))} <span class="pequeno fraco">(era ${moedaC(total)}, cobrado ${moedaC(total + dif)})</span>`)
+    + (aj.motivo ? lin("Motivo", finEsc(aj.motivo)) : "");
+}
+
 /* Receber em partes (Miguel, 17/12): a venda paga em mais de uma forma (ex.: R$ 17 no Pix e R$ 100 em dinheiro). O detalhe
    mostra todas as partes, o total, o cliente e o pedido (ou a mesa); cada parte abre o detalhe dela. Só leitura. */
 function blocoPartesMov(m) {
@@ -286,8 +302,9 @@ function blocoPartesMov(m) {
         ${x.partes.map((p) => `
           <div class="fin-partes__linha ${p.esta ? "fin-partes__linha--esta" : ""}">
             <span class="pilha gap-0 min-0"><span><b>${finEsc(nomeF(p.forma))}</b> <span class="pequeno fraco">· ${finEsc(p.caixaNome || "-")}${p.por ? ` · ${finEsc(p.por)}` : ""}</span></span>
-              ${p.recebido != null && p.forma === "dinheiro" ? `<span class="pequeno suave">Recebido ${moedaC(Math.round(Number(p.recebido) * 100))}${p.troco ? ` · troco ${moedaC(Math.round(Number(p.troco) * 100))}` : ""}</span>` : ""}</span>
-            <span class="linha gap-10"><b class="num">${moedaC(p.valor)}</b>${p.esta ? `<span class="tag tag--cinza">Este</span>` : p.podeAbrir ? `<button type="button" class="link" data-ver-parte="${p.id}">Ver</button>` : ""}</span>
+              ${p.recebido != null && p.forma === "dinheiro" ? `<span class="pequeno suave">Recebido ${moedaC(Math.round(Number(p.recebido) * 100))}${p.troco ? ` · troco ${moedaC(Math.round(Number(p.troco) * 100))}` : ""}</span>` : ""}
+              ${p.taxa ? `<span class="pequeno fraco">Inclui ${moedaC(p.taxa)} da taxa de entrega</span>` : ""}</span>
+            <span class="linha gap-10">${p.antecipado ? TAG_ANTES_MOV : ""}<b class="num">${moedaC(p.valor)}</b>${p.esta ? `<span class="tag tag--cinza">Este</span>` : p.podeAbrir ? `<button type="button" class="link" data-ver-parte="${p.id}">Ver</button>` : ""}</span>
           </div>`).join("")}
       </div>
       <div class="entre"><span class="forte">Total recebido</span><span class="num forte">${moedaC(x.total)}</span></div>
@@ -311,7 +328,7 @@ function linhaMov(m) {
   return `
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
       <td class="num"><span class="forte fin-data">${dataCurtaMov(m.data)}</span><br><span class="pequeno fraco">${embaixo}</span></td>
-      <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}${m.detalhes?.caixaFechado ? ` <span class="tag tag--cinza sem-quebra" title="Lançado com o caixa fechado: fica fora do fechamento">Caixa fechado</span>` : ""}
+      <td><span class="fin-desc">${finEsc(descMov(m)) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.origem === "venda" && pagoAntesMov(m) ? ` ${TAG_ANTES_MOV}` : ""}${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}${m.detalhes?.caixaFechado ? ` <span class="tag tag--cinza sem-quebra" title="Lançado com o caixa fechado: fica fora do fechamento">Caixa fechado</span>` : ""}
         ${sub || junto || m.partesQtd ? `<br><span class="pequeno fraco">${sub}</span>` : ""}${junto ? ` <span class="tag tag--cinza sem-quebra fin-junto" title="${finEsc(junto)}" data-junto>Recebida junto</span>` : ""}${m.partesQtd ? ` <span class="tag tag--cinza sem-quebra" title="Venda paga em ${m.partesQtd} formas (ex.: Pix + dinheiro). Toque para ver as partes." data-em-partes>Em ${m.partesQtd} partes</span>` : ""}</td>
       <td>${finEsc(k?.nome || "-")}</td>
       <td class="suave">${finEsc(m.usuario || "-")}</td>
@@ -691,7 +708,8 @@ async function janelaDetalheMov(id) {
       ${linha("Origem", ORIGENS_FIN[m.origem])}
       ${linha("Categoria", cat ? finEsc(cat.nome) : "-")}
       ${linha("Forma", FORMAS_FIN[m.forma] || "-")}
-      ${linha("Descrição", finEsc(m.descricao) || "-")}
+      ${linha("Descrição", `${finEsc(descMov(m)) || "-"}${m.origem === "venda" && pagoAntesMov(m) ? ` ${TAG_ANTES_MOV}` : ""}`)}
+      ${m.origem === "venda" ? linhasAjusteMov(m.emPartes?.ajuste || m.detalhes?.ajuste) : ""}
       ${m.repasse ? linha("Repasse", `nº ${m.repasse} (as duas partes são vinculadas)`) : ""}
       ${textoJuntoMov(m) ? linha("Recebimento conjunto", `<span data-junto>${finEsc(textoJuntoMov(m))}${m.recebidoJunto.total != null ? `, num pagamento só de ${moedaC(Math.round(Number(m.recebidoJunto.total) * 100))}` : ""}.</span>`) : ""}
     </div>
