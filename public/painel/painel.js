@@ -533,7 +533,7 @@ function seloPagamento(p) {
   const a = p.ajustePedido;
   const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
   return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
-    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> ${Fomito.pedidos.textoPartes(p) ? `em partes (${Fomito.esc(Fomito.pedidos.textoPartes(p))})` : `em ${String(forma).toLowerCase()}`}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
 }
 
 /* Sem valores (Cozinha): no lugar do preço, quantos itens o pedido tem */
@@ -903,10 +903,13 @@ async function registrarPagamentoPedido(p) {
     trocoCombinado: p.troco,
     botao: "Registrar pagamento",
     canal: p.modo === "entrega" ? "entrega" : "balcao", antecipado: !!p.painel, // lote 8: "Pago no app" só em pedido lançado pela loja
+    partes: true, // 18/12: o cliente pagou antes em mais de uma forma (ex.: R$ 17 no Pix e o resto em dinheiro)
   });
   if (!r) return;
   /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
-  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
+  const pago = await Fomito.pedidos.pagar(p.num, r.emPartes
+    ? { pagamentos: r.pagamentos, esperado: Fomito.pedidos.aCobrar(p) }
+    : { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
   renderPedidos();
   toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }

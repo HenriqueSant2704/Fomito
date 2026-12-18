@@ -559,7 +559,7 @@ r.post('/pedidos/:num/mesclar', exigirPode('tela.pedidos'), comValores, gravaCli
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
    (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
 r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), comValores, tirarSaldos('caixa'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
-r.post('/pedidos/:num/cancelar', exigirPode('pedidos.cancelar'), tirarValores('pedido'), gravaClientes((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo, { caixa: req.body?.caixa || null, usuario: req.usuario })));
+r.post('/pedidos/:num/cancelar', exigirPode('pedidos.cancelar'), tirarValores('pedido'), gravaClientes((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo, { caixa: req.body?.caixa || null, caixas: req.body?.caixas || null, usuario: req.usuario })));
 r.post('/pedidos/sair', motoboy, gravaClientes((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, gravaClientes((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil, req.usuario)));
 

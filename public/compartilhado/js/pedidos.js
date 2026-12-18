@@ -55,6 +55,12 @@ window.Fomito = window.Fomito || {};
     if (lista.length > 1) return `misto (${lista.map((x) => `${min(x.nome)} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" · ")})`;
     return lista[0] ? min(lista[0].nome) : "";
   };
+  /** Pago em mais de uma forma (18/12): "Pix R$ 17,00 + dinheiro R$ 100,00"; uma forma só: null */
+  const textoPartes = (p) => {
+    const lista = formasPagas(p);
+    if (lista.length < 2) return null;
+    return lista.map((x, i) => `${i ? x.nome.toLowerCase().replace(/^pix$/, "Pix") : x.nome} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" + ");
+  };
 
   /** Pagamento em listinha (18/12, pedido do Miguel: "Total 50 / Pix 25 / Dinheiro 25"): Total pago e uma linha por forma.
       HTML (pedido__situacao do painel); no dinheiro, "Recebeu X, troco Y" pequeno numa linha inteira embaixo. */
@@ -96,7 +102,9 @@ window.Fomito = window.Fomito || {};
   /* Revisão: no "Já foi pago", o caixa e o valor recebido ficam fora da comparação. Trocar um deles depois de "sem
      resposta" reenvia o MESMO pedido (o servidor devolve o que gravou) em vez de lançar outro com outra chave. */
   const criar = async (dados) => {
-    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado } } : dados;
+    /* Pago em partes (18/12): as formas e os valores de cada parte também (o caixa e o recebido ficam de fora) */
+    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado,
+      ...(dados.pagoAntes.pagamentos ? { pagamentos: dados.pagoAntes.pagamentos.map((x) => [x.forma, x.valor]) } : {}) } } : dados;
     const r = await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op), { comparar });
     return { ...completar(r), ...(r.repetido ? { repetido: true, ...(r.pagoNoCaixa ? { pagoNoCaixa: r.pagoNoCaixa } : {}) } : {}) };
   };
@@ -119,7 +127,8 @@ window.Fomito = window.Fomito || {};
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente na notificação e em Meus pedidos; fica registrado quem cancelou) */
   /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
-  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
+  /* caixa: o "Devolver de"; pago em partes (18/12): um objeto { forma: id do caixa } */
+  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa && typeof caixa === "object" ? { caixas: caixa } : caixa ? { caixa } : {}) });
 
   /** O motoboy sai com um ou mais pedidos prontos */
   const sairParaEntrega = async (nums) => (await Fomito.acao("POST", "/pedidos/sair", { nums })).map(completar);
@@ -152,5 +161,5 @@ window.Fomito = window.Fomito || {};
   /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
   const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, textoPartes, listaPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

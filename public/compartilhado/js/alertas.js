@@ -200,7 +200,10 @@ window.Fomito = window.Fomito || {};
       /* Pago antes (botão "Pagamento" ou "Já foi pago", ex.: Pix por telefone): a notinha avisa para não cobrar na entrega/retirada.
          Junção com a main: uma marca só ("*** JA PAGO - NAO COBRAR ***", rótulo editável), com a forma de pagamento. */
       ...(pago
-        ? [{ p: [{ r: "pagamento" }, `: ${Fomito.formaPag(pedido.pagoCom)?.nome || pedido.pagoCom}`] }, { p: [{ r: "jaPago" }] }]
+        ? [...(Array.isArray(pedido.pagamentos) && pedido.pagamentos.length > 1
+          /* Pago antes em partes (18/12): cada forma com o valor */
+          ? [{ p: [{ r: "pagamento" }, ":"] }, ...pedido.pagamentos.map((x) => ({ col: [[`  ${Fomito.formaPag(x.forma)?.nome || x.forma}`], [valor(Number(x.valor) || 0)]] }))]
+          : [{ p: [{ r: "pagamento" }, `: ${Fomito.formaPag(pedido.pagoCom)?.nome || pedido.pagoCom}`] }]), { p: [{ r: "jaPago" }] }]
       /* Convênio: o cliente paga no fechamento, então a notinha avisa para não cobrar na entrega/retirada */
       : pedido.pag === "convenio"
         ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]
