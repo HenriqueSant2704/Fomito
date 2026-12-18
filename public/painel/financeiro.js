@@ -270,6 +270,30 @@ const textoJuntoMov = (m) => (m.recebidoJunto
   ? Fomito.pedidos.textoJunto(m.recebidoJunto, m.pedido != null ? { tipo: "pedido", id: m.pedido } : { tipo: "mesa", numero: m.comanda })
   : "");
 
+/* Receber em partes (Miguel, 17/12): a venda paga em mais de uma forma (ex.: R$ 17 no Pix e R$ 100 em dinheiro). O detalhe
+   mostra todas as partes, o total, o cliente e o pedido (ou a mesa); cada parte abre o detalhe dela. Só leitura. */
+function blocoPartesMov(m) {
+  const x = m.emPartes;
+  if (!x) return "";
+  const onde = x.pedido != null ? `pedido #${x.pedido}` : x.comanda != null ? `comanda #${x.comanda}` : "";
+  const nomeF = (f) => FORMAS_FIN[f] || (Fomito.nomeForma ? Fomito.nomeForma(f) : f);
+  const fone = x.telefone && Fomito.clientes?.formatarTelefone ? Fomito.clientes.formatarTelefone(x.telefone) : x.telefone || "";
+  return `
+    <div class="pilha gap-6 fin-partes" data-partes-mov>
+      <span class="pequeno forte">Pago em ${x.partes.length} partes${onde ? ` · ${finEsc(onde)}` : ""}</span>
+      ${x.cliente || fone ? `<span class="pequeno suave">Cliente: <b>${finEsc(x.cliente || "-")}</b>${fone ? ` · ${finEsc(fone)}` : ""}</span>` : ""}
+      <div class="fin-partes__lista">
+        ${x.partes.map((p) => `
+          <div class="fin-partes__linha ${p.esta ? "fin-partes__linha--esta" : ""}">
+            <span class="pilha gap-0 min-0"><span><b>${finEsc(nomeF(p.forma))}</b> <span class="pequeno fraco">· ${finEsc(p.caixaNome || "-")}${p.por ? ` · ${finEsc(p.por)}` : ""}</span></span>
+              ${p.recebido != null && p.forma === "dinheiro" ? `<span class="pequeno suave">Recebido ${moedaC(Math.round(Number(p.recebido) * 100))}${p.troco ? ` · troco ${moedaC(Math.round(Number(p.troco) * 100))}` : ""}</span>` : ""}</span>
+            <span class="linha gap-10"><b class="num">${moedaC(p.valor)}</b>${p.esta ? `<span class="tag tag--cinza">Este</span>` : p.podeAbrir ? `<button type="button" class="link" data-ver-parte="${p.id}">Ver</button>` : ""}</span>
+          </div>`).join("")}
+      </div>
+      <div class="entre"><span class="forte">Total recebido</span><span class="num forte">${moedaC(x.total)}</span></div>
+    </div>`;
+}
+
 /* Uma linha: Data | Lançamento (descrição e, embaixo, tipo · categoria · forma) | Caixa | Por | Valor (+ verde, − vermelho).
    A etiqueta "Recebida junto" vai embaixo, depois de tipo · categoria · forma (linha curta): em 1280 px fica na mesma linha
    mesmo com nome de cliente comprido; o texto inteiro fica no title e no detalhe. */
@@ -288,7 +312,7 @@ function linhaMov(m) {
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
       <td class="num"><span class="forte fin-data">${dataCurtaMov(m.data)}</span><br><span class="pequeno fraco">${embaixo}</span></td>
       <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}${m.detalhes?.caixaFechado ? ` <span class="tag tag--cinza sem-quebra" title="Lançado com o caixa fechado: fica fora do fechamento">Caixa fechado</span>` : ""}
-        ${sub || junto ? `<br><span class="pequeno fraco">${sub}</span>` : ""}${junto ? ` <span class="tag tag--cinza sem-quebra fin-junto" title="${finEsc(junto)}" data-junto>Recebida junto</span>` : ""}</td>
+        ${sub || junto || m.partesQtd ? `<br><span class="pequeno fraco">${sub}</span>` : ""}${junto ? ` <span class="tag tag--cinza sem-quebra fin-junto" title="${finEsc(junto)}" data-junto>Recebida junto</span>` : ""}${m.partesQtd ? ` <span class="tag tag--cinza sem-quebra" title="Venda paga em ${m.partesQtd} formas (ex.: Pix + dinheiro). Toque para ver as partes." data-em-partes>Em ${m.partesQtd} partes</span>` : ""}</td>
       <td>${finEsc(k?.nome || "-")}</td>
       <td class="suave">${finEsc(m.usuario || "-")}</td>
       <td class="dir num forte ${entrada ? "valor-entrada" : "valor-saida"}">${entrada ? "+" : "−"} ${moedaC(m.valor)}</td>
@@ -671,6 +695,7 @@ async function janelaDetalheMov(id) {
       ${m.repasse ? linha("Repasse", `nº ${m.repasse} (as duas partes são vinculadas)`) : ""}
       ${textoJuntoMov(m) ? linha("Recebimento conjunto", `<span data-junto>${finEsc(textoJuntoMov(m))}${m.recebidoJunto.total != null ? `, num pagamento só de ${moedaC(Math.round(Number(m.recebidoJunto.total) * 100))}` : ""}.</span>`) : ""}
     </div>
+    ${blocoPartesMov(m)}
     ${blocoPagamento}
     ${secaoComprovantes(m, cancelado)}
     <div class="pilha gap-6"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
@@ -992,6 +1017,9 @@ document.addEventListener("click", (e) => {
   /* Lista de caixas do filtro: fecha ao clicar fora dela */
   if (fin.multiAberto && !alvo(".fin-multi")) { fin.multiAberto = false; $$(".fin-multi[open]").forEach((d) => d.removeAttribute("open")); }
 
+  /* Pago em partes (17/12): "Ver" no detalhe abre o detalhe da outra parte */
+  const outraParte = alvo("[data-ver-parte]");
+  if (outraParte) { outraParte.closest(".sobreposicao")?.remove(); return janelaDetalheMov(outraParte.dataset.verParte); }
   const motivo = alvo("[data-motivo-fin]");
   if (motivo) { const campo = motivo.closest(".fin-janela")?.querySelector("#finMotivo"); if (campo) campo.value = motivo.dataset.motivoFin; return; }
   if (!alvo('[data-secao="movimentacoes"].secao, [data-secao="configuracoes"].secao')) return;

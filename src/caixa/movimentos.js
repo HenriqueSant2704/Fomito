@@ -409,6 +409,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
   }
   const itens = rows.slice(0, limite).map((x) => ({ ...doMov(x), anexos: Number(x.anexos) }));
   await marcarJuntas(itens);
+  await marcarPartes(itens); // 17/12: vendas pagas em partes (etiqueta na lista)
   /* Saldo acumulado (depois de cada linha): só com um caixa e sem nada escondido */
   if (comSaldo && umCaixa && !ignorarRepasses) {
     let s = saldoFinal;
@@ -454,6 +455,73 @@ async function marcarJuntas(itens, c = db) {
   return itens;
 }
 
+/* ---------- Receber em partes (Miguel, 17/12) ----------
+   Uma venda paga em mais de uma forma (ex.: R$ 17 no Pix e R$ 100 em dinheiro) vira um lançamento por forma, todos com o
+   mesmo pedido (ou a mesma comanda) e o mesmo dia da loja (detalhes.turno). Cada pagamento tem o seu detalhes.ref (a taxa
+   de entrega vai numa linha à parte com o mesmo ref). Aqui só se LÊ: nada muda no saldo, na sessão nem no fechamento. */
+const SQL_PARTES = `m.origem = 'venda' AND m.direcao = 'entrada' AND m.status = 'ativo' AND m.detalhes ? 'ref' AND m.detalhes ? 'turno'`;
+
+/** Lista: marca as vendas pagas em partes (partesQtd = quantas formas), numa consulta só para a página inteira */
+async function marcarPartes(itens, c = db) {
+  const vendas = itens.filter((m) => m.origem === 'venda' && m.detalhes?.turno != null && (m.pedido != null || m.comanda != null));
+  if (!vendas.length) return itens;
+  const pedidos = [...new Set(vendas.filter((m) => m.pedido != null).map((m) => Number(m.pedido)))];
+  const comandas = [...new Set(vendas.filter((m) => m.pedido == null).map((m) => Number(m.comanda)))];
+  const { rows } = await c.query(`SELECT CASE WHEN m.pedido IS NOT NULL THEN 'p' || m.pedido ELSE 'c' || m.comanda END AS k, m.detalhes->>'turno' AS turno,
+      count(DISTINCT m.detalhes->>'ref')::int AS qtd
+    FROM caixa_movimentos m WHERE ${SQL_PARTES} AND (m.pedido = ANY($1::int[]) OR (m.pedido IS NULL AND m.comanda = ANY($2::int[])))
+    GROUP BY 1, 2 HAVING count(DISTINCT m.detalhes->>'ref') > 1`, [pedidos, comandas]);
+  const qtd = new Map(rows.map((x) => [`${x.k}:${x.turno}`, x.qtd]));
+  for (const m of vendas) {
+    const q = qtd.get(`${m.pedido != null ? `p${m.pedido}` : `c${m.comanda}`}:${m.detalhes.turno}`);
+    if (q) m.partesQtd = q;
+  }
+  return itens;
+}
+
+/**
+ * Detalhe: as partes da venda deste lançamento ({ total, partes: [{ id, forma, valor, caixa, caixaNome, recebido, troco, por,
+ * esta, podeAbrir }], cliente, telefone, pedido, comanda }), ou null se a venda foi paga numa forma só.
+ * valor em centavos (como o resto de Movimentações). podeAbrir: a pessoa vê o caixa daquela parte (abre o detalhe dela).
+ */
+async function partesDaVenda(m, usuario, c = db) {
+  if (m.origem !== 'venda' || m.detalhes?.turno == null || (m.pedido == null && m.comanda == null)) return null;
+  const { rows } = await c.query(`SELECT m.id, m.caixa, k.nome AS caixa_nome, m.valor, m.forma, m.usuario, m.descricao, m.detalhes, k.atendente
+    FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa
+    WHERE ${SQL_PARTES} AND m.detalhes->>'turno' = $1 AND ${m.pedido != null ? 'm.pedido = $2' : 'm.pedido IS NULL AND m.comanda = $2'}
+    ORDER BY m.id`, [String(m.detalhes.turno), Number(m.pedido ?? m.comanda)]);
+  const porRef = new Map();
+  for (const x of rows) {
+    const ref = x.detalhes.ref;
+    if (!porRef.has(ref)) porRef.set(ref, []);
+    porRef.get(ref).push(x);
+  }
+  if (porRef.size < 2) return null;
+  const partes = [...porRef.entries()].map(([ref, linhas]) => {
+    /* A linha principal é a do lanche (a da taxa de entrega tem a descrição "Taxa de entrega · …") */
+    const p0 = linhas.find((x) => !/^Taxa de entrega · /.test(String(x.descricao ?? ''))) || linhas[0];
+    const d = p0.detalhes || {};
+    let podeAbrir = true;
+    try { podeVer(usuario, { nome: p0.caixa_nome, atendente: p0.atendente }); } catch { podeAbrir = false; }
+    return {
+      id: Number(linhas[0].id), forma: p0.forma, valor: linhas.reduce((s, x) => s + Number(x.valor), 0), caixa: p0.caixa, caixaNome: p0.caixa_nome,
+      ...(d.recebido != null ? { recebido: d.recebido } : {}), ...(d.troco != null ? { troco: d.troco } : {}),
+      por: p0.usuario, hora: d.hora ?? null, esta: ref === m.detalhes.ref, podeAbrir,
+    };
+  });
+  let cliente = null;
+  let telefone = null;
+  if (m.pedido != null) {
+    const { rows: [p] } = await c.query("SELECT dados->>'cliente' AS cliente, dados->>'telefone' AS telefone FROM pedidos WHERE num = $1", [Number(m.pedido)]);
+    cliente = p?.cliente || null;
+    telefone = p?.telefone || null;
+  } else {
+    const { rows: [k] } = await c.query("SELECT dados->>'nome' AS nome, dados->>'pessoa' AS pessoa FROM comandas WHERE numero = $1", [Number(m.comanda)]);
+    cliente = k?.pessoa || k?.nome || null;
+  }
+  return { total: partes.reduce((s, x) => s + x.valor, 0), partes, cliente: cliente ? String(cliente).replace(/^Balcão · /, '') : null, telefone, pedido: m.pedido ?? null, comanda: m.comanda ?? null };
+}
+
 /* O comprovante é do movimento ou do repasse dele (os dois lados do repasse mostram o mesmo) */
 const ANEXO_DO_MOV = "(a.movimento = m.id OR (m.repasse IS NOT NULL AND a.repasse = m.repasse)) AND a.status = 'ativo'";
 const TEM_ANEXO = `SELECT 1 FROM caixa_anexos a WHERE ${ANEXO_DO_MOV}`;
@@ -474,7 +542,8 @@ async function detalhe(id, usuario) {
   if (m.repasse) hist.push(...(await historico(db, 'repasse', m.repasse)).filter((h) => h.acao === 'anexar' || h.acao === 'tirar_anexo'));
   hist.sort((a, b) => a.em - b.em);
   await marcarJuntas([m]);
-  return { ...m, historico: hist, substituidoPor: subst[0] ? Number(subst[0].id) : null, anexos: await anexos().doMovimento(m) };
+  const emPartes = await partesDaVenda(m, usuario); // 17/12: a venda paga em mais de uma forma
+  return { ...m, ...(emPartes ? { emPartes } : {}), historico: hist, substituidoPor: subst[0] ? Number(subst[0].id) : null, anexos: await anexos().doMovimento(m) };
 }
 
 /** Confere o saldo guardado de cada caixa contra a soma dos movimentos ativos. Devolve as diferenças. */

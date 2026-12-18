@@ -1747,7 +1747,8 @@ function telaEntrega(pedido) {
 function textoPagoAntes(pedido, tipo) {
   const f = Fomito.formaPag(pedido.pagoCom);
   const valor = aPagar(pedido);
-  return `<b>Pagamento recebido</b>: ${moeda(valor)} no ${(f?.nome || pedido.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix")}. ${tipo === "entrega" ? "O entregador não fará nenhuma cobrança." : "Na retirada, não é necessário pagar novamente."}`;
+  const partes = Fomito.pedidos.textoPartes?.(pedido); // 18/12: pago em mais de uma forma
+  return `<b>Pagamento recebido</b>: ${moeda(valor)} ${partes ? `em partes (${partes})` : `no ${(f?.nome || pedido.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix")}`}. ${tipo === "entrega" ? "O entregador não fará nenhuma cobrança." : "Na retirada, não é necessário pagar novamente."}`;
 }
 
 /* Desconto dado pela loja (no pedido ou na hora de pagar): o cliente vê o valor do pedido, o desconto e quanto paga */
