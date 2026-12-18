@@ -31,7 +31,8 @@
   function daForma(st, r) {
     if (!r.forma || coberto(st)) return 0;
     if (r.forma === "dinheiro") return String(r.recebido || "").trim() ? arred(Math.min(num(r.recebido), falta(st))) : 0;
-    return String(st.valor).trim() === "" ? falta(st) : arred(num(st.valor));
+    /* semPadrao (só uma parte agora, 18/12): campo vazio não vale "o que falta"; a pessoa digita quanto o cliente pagou */
+    return String(st.valor).trim() === "" ? (st.semPadrao ? 0 : falta(st)) : arred(num(st.valor));
   }
   /** Troco da parte em dinheiro (o que passou do que falta) */
   const troco = (st, r) => (r.forma === "dinheiro" && String(r.recebido || "").trim() ? arred(Math.max(0, num(r.recebido) - falta(st))) : 0);
@@ -76,8 +77,8 @@
     return v > 0 ? `Adicionar ${moeda(v)} e continuar` : "Adicionar esta parte";
   }
 
-  /** A lista das partes já adicionadas e o "Falta receber" */
-  function html(st) {
+  /** A lista das partes já adicionadas e o "Falta receber" (titulo e sair: os textos do topo; sair vazio tira o link) */
+  function html(st, { titulo = "Receber em partes", sair = "Voltar para uma forma só" } = {}) {
     const linhas = st.partes.map((x, i) => `
       <div class="partes-pag__linha">
         <span class="pilha gap-0 min-0"><span><b>${esc(nomeForma(x.forma))}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${esc(x.caixaNome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)}${x.troco ? ` · troco ${moeda(x.troco)}` : ""}</span>` : ""}</span>
@@ -85,7 +86,7 @@
       </div>`).join("");
     return `
       <div class="partes-pag">
-        <div class="partes-pag__topo"><span class="forte">Receber em partes</span><button type="button" class="link pequeno" data-partes-sair>Voltar para uma forma só</button></div>
+        <div class="partes-pag__topo"><span class="forte">${esc(titulo)}</span>${sair ? `<button type="button" class="link pequeno" data-partes-sair>${esc(sair)}</button>` : ""}</div>
         ${linhas}
         ${coberto(st)
           ? `<div class="partes-pag__falta partes-pag__falta--ok"><span>Valor coberto</span><strong class="num">${moeda(st.alvo)}</strong></div>`
@@ -93,16 +94,17 @@
       </div>`;
   }
   /** Campo "Valor nesta forma" (Pix, cartão...): vazio = o que falta */
-  function campoValor(st, r) {
+  function campoValor(st, r, { rotulo = "", ajuda = "Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 aqui e toque em Adicionar." } = {}) {
     if (!r.forma || r.forma === "dinheiro" || coberto(st)) return "";
-    return `<div class="campo"><label for="valorParte">Valor no ${esc(nomeForma(r.forma)).replace(/^Pix$/, "Pix")}</label>
-      ${raiz.Fomito.campoMoeda ? raiz.Fomito.campoMoeda(`<input class="input num" id="valorParte" inputmode="decimal" placeholder="${moeda(falta(st)).replace(/^R\$\s?/, "")}" value="${esc(st.valor)}">`) : `<input class="input num" id="valorParte" inputmode="decimal" value="${esc(st.valor)}">`}
-      <span class="pequeno fraco">Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 aqui e toque em Adicionar.</span></div>`;
+    const ph = st.semPadrao ? "0,00" : moeda(falta(st)).replace(/^R\$\s?/, "");
+    return `<div class="campo"><label for="valorParte">${esc(rotulo || `Valor no ${nomeForma(r.forma)}`)}</label>
+      ${raiz.Fomito.campoMoeda ? raiz.Fomito.campoMoeda(`<input class="input num" id="valorParte" inputmode="decimal" placeholder="${ph}" value="${esc(st.valor)}">`) : `<input class="input num" id="valorParte" inputmode="decimal" value="${esc(st.valor)}">`}
+      ${ajuda ? `<span class="pequeno fraco">${esc(ajuda)}</span>` : ""}</div>`;
   }
   /** O troco da parte em dinheiro (aparece quando o recebido passa do que falta) */
-  function blocoDinheiro(st, r) {
+  function blocoDinheiro(st, r, { resto = "a próxima forma" } = {}) {
     if (r.forma !== "dinheiro" || coberto(st)) return "";
-    if (!String(r.recebido || "").trim()) return `<div class="troco-caixa aviso-campo"><span>Digite quanto o cliente entregou em dinheiro. Se for só uma parte, o resto fica para a próxima forma.</span></div>`;
+    if (!String(r.recebido || "").trim()) return `<div class="troco-caixa aviso-campo"><span>Digite quanto o cliente entregou em dinheiro. Se for só uma parte, o resto fica para ${esc(resto)}.</span></div>`;
     const t = troco(st, r);
     const v = daForma(st, r);
     return t > 0
