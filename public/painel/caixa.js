@@ -1057,7 +1057,7 @@ async function acoesPagamentoMov(m) {
   return `
     <div class="pilha fin-pagamento gap-8">
       <span class="pequeno forte">Pagamento</span>
-      <span class="pequeno suave">${escDia(p.ref)} · ${CURTAS[p.forma] || escDia(p.forma)} ${moeda(p.valor)} · registrado por ${escDia(p.por)} às ${horaCaixa(p.hora)}${p.caixaNome ? ` · em ${escDia(p.caixaNome)}` : ""}</span>
+      <span class="pequeno suave">${escDia(String(p.ref ?? "").replace(/ · pagamento antecipado$/, ""))} · ${CURTAS[p.forma] || escDia(p.forma)} ${moeda(p.valor)} · registrado por ${escDia(p.por)} às ${horaCaixa(p.hora)}${p.caixaNome ? ` · em ${escDia(p.caixaNome)}` : ""}</span>
       ${p.desfeita ? `<span class="pequeno fraco">${foiEstorno(p) ? "Pagamento estornado" : "Venda desfeita"} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
       ${botoes.length ? `<div class="linha gap-8 quebra">${botoes.join("")}</div>` : ""}
       <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado, com o motivo, e o lançamento correto o substitui.</p>

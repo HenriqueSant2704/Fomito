@@ -395,7 +395,7 @@ function telaMovimentacoes() {
   ctx.Fomito.api = async () => detalheAtual;
   vm.runInContext([
     trecho(/const moedaC = [^\n]+/), trecho(/const finEsc = [^\n]+/), trecho(/const dataCurtaMov = [^\n]+/),
-    trecho(/const textoJuntoMov = [\s\S]*?: ""\);/), trecho(/function blocoPartesMov\(m\) \{[\s\S]*?\n\}/), trecho(/function linhaMov\(m\) \{[\s\S]*?\n\}/), trecho(/async function janelaDetalheMov\(id\) \{[\s\S]*?\n\}/),
+    trecho(/const textoJuntoMov = [\s\S]*?: ""\);/), trecho(/const SUFIXO_ANTES_MOV = [\s\S]*?\n\}/), trecho(/function blocoPartesMov\(m\) \{[\s\S]*?\n\}/), trecho(/function linhaMov\(m\) \{[\s\S]*?\n\}/), trecho(/async function janelaDetalheMov\(id\) \{[\s\S]*?\n\}/),
   ].join('\n'), ctx);
   return {
     linha: (m) => ctx.linhaMov(m),
