@@ -2566,9 +2566,9 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   margin-top: 2px; padding: 14px 16px; border-radius: 14px; border: 1.5px solid transparent;
   background:
-    linear-gradient(135deg, #1B1030 0%, #34195F 55%, #52267F 100%) padding-box,
-    linear-gradient(135deg, #FBE29A 0%, #C8922A 35%, #FFF3C4 55%, #B07A1C 100%) border-box;
-  color: #FFFFFF;
+    linear-gradient(135deg, var(--promo-fundo-1) 0%, var(--promo-fundo-2) 55%, var(--promo-fundo-3) 100%) padding-box,
+    linear-gradient(135deg, var(--promo-ouro-claro) 0%, var(--promo-ouro) 35%, var(--promo-ouro-brilho) 55%, var(--promo-ouro-escuro) 100%) border-box;
+  color: var(--promo-texto);
   box-shadow: 0 12px 26px -14px rgba(52, 25, 95, .85), 0 0 0 4px rgba(232, 190, 90, .14);
 }
 .mens-promo::before {
@@ -2586,13 +2586,13 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 @media (prefers-reduced-motion: reduce) { .mens-promo::after { animation: none; display: none; } }
 .mens-promo__selo {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px; border-radius: var(--raio-pill);
-  background: linear-gradient(135deg, #FBE29A, #D9A441); color: #2A1757;
+  background: linear-gradient(135deg, var(--promo-ouro-claro), var(--promo-ouro-selo)); color: var(--promo-texto-selo);
   font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
   box-shadow: 0 2px 8px -2px rgba(217, 164, 65, .7);
 }
 .mens-promo__selo .ic { width: 13px; height: 13px; fill: currentColor; }
 .mens-promo__texto { font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .78); }
-.mens-promo__texto b { display: block; font-family: var(--fonte-marca); font-size: 17px; font-weight: 800; color: #FFFFFF; letter-spacing: .01em; }
+.mens-promo__texto b { display: block; font-family: var(--fonte-marca); font-size: 17px; font-weight: 800; color: var(--promo-texto); letter-spacing: .01em; }
 .mens-plano dl { margin: 0; display: grid; gap: 10px; }
 .mens-plano dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
 .mens-plano dl div:last-child { border-bottom: 0; padding-bottom: 0; }
