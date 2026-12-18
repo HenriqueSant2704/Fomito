@@ -1087,7 +1087,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const temValor = comAjuste && AV.permitido();
   const temComo = podePartes;
   let modo = "uma";
-  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Só uma parte agora" };
+  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Uma parte agora, o resto depois" };
   const etapas = () => [
     ...(temValor ? [{ id: "valor", nome: "Valor", resumo: moeda(valor()) }] : []),
     ...(temComo ? [{ id: "como", nome: "Como vai pagar", resumo: NOME_MODO[modo] }] : []),
@@ -1135,7 +1135,8 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       const erroP = problema();
       const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
       return `${mostrarP ? `<p class="form-erro">${erroP}</p>` : ""}
-        <button class="btn btn--primario btn--bloco" data-confirmar ${erroP ? "disabled" : ""}>${icone(EP.fecha(ep, r) ? "check" : "mais", "ic--sm")} ${EP.rotulo(ep, r, botao)}</button>`;
+        <button class="btn btn--primario btn--bloco" data-confirmar ${erroP ? "disabled" : ""}>${icone(EP.fecha(ep, r) ? "check" : "mais", "ic--sm")} ${EP.rotulo(ep, r, botao)}</button>
+        ${podeDeixarResto() ? `<button type="button" class="btn btn--contorno btn--bloco" data-resto-depois>${icone("relogio", "ic--sm")} Pagar o resto depois · ${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</button>` : ""}`;
     }
     const erro = problema();
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) && !!r.forma || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
@@ -1146,6 +1147,11 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   /* Pago só uma parte agora (18/12): o que ficaria para depois, contando a parte que está sendo digitada (se estiver certa) */
   const digitadaOk = () => !!ep && !!r.forma && !EP.problema(ep, r, CR, pessoa) && EP.daForma(ep, r) > 0 && !EP.fecha(ep, r);
   const restoQueFica = () => (ep ? arred(EP.falta(ep) - (digitadaOk() ? EP.daForma(ep, r) : 0)) : 0);
+  /* Mais de uma forma (Miguel, 18/12: "sumiu a opção de pagar metade no Pix e o resto depois"): com uma parte já paga (ou
+     digitada), "Pagar o resto depois" deixa o que falta para a entrega ou a retirada, em qualquer forma. Não vale com
+     desconto ou valor a mais (a parte paga antes não aceita ajuste). */
+  const podeDeixarResto = () => !!restoDepois && !!ep && !ep.soParte && !(comAjuste && AV.mudou(aj, total))
+    && (ep.partes.length > 0 || digitadaOk()) && !EP.coberto(ep) && restoQueFica() > 0.005;
   /* Etapa "Só uma parte agora": o botão principal registra o que foi pago e deixa o resto para a entrega ou a retirada;
      "Pagou também em outra forma" guarda esta parte e pede a próxima (ex.: R$ 20 no Pix e R$ 10 em dinheiro agora) */
   const areaSoParte = () => {
@@ -1183,7 +1189,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const corpoComo = () => ET.escolhas([
     { id: "uma", icone: "check", titulo: "Uma forma só", texto: formaInicial && formaInicial !== "convenio" ? `Ex.: tudo no ${Fomito.nomeForma(formaInicial)}` : "Tudo no Pix, no cartão ou em dinheiro" },
     { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
-    ...(restoDepois && !AV.mudou(aj, total) ? [{ id: "parte", icone: "relogio", titulo: "Só uma parte agora", texto: `Ex.: R$ 20,00 no Pix agora e o resto fica para ${restoDepois}` }] : []),
+    ...(restoDepois && !AV.mudou(aj, total) ? [{ id: "parte", icone: "relogio", titulo: "Uma parte agora, o resto depois", texto: `Ex.: metade no Pix agora e o resto ${restoDepois === "a entrega" ? "na entrega" : "na retirada"}, em qualquer forma` }] : []),
   ]);
   /* Muda de etapa. Voltar para Valor ou Como vai pagar desfaz o que foi digitado no pagamento. */
   const irPara = (id) => {
