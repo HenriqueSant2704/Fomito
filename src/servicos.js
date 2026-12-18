@@ -55,6 +55,8 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
     /* Itens tirados da conta e mesa liberada: o cliente vê o que saiu, sem quem tirou nem o motivo interno */
     if (dados.cancelamentos) dados.cancelamentos = dados.cancelamentos.map(({ em, item, itens }) => ({ em, ...(item ? { item } : {}), ...(itens ? { itens } : {}) }));
     if (dados.cancelada) dados.cancelada = { em: dados.cancelada.em };
+    /* Parte paga antes (18/12): o cliente vê só a forma e o valor */
+    if (dados.parteAntes) dados.parteAntes = { pagamentos: (dados.parteAntes.pagamentos || []).map(({ forma, valor }) => ({ forma, valor })) };
   }
   if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
@@ -498,6 +500,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     const m = await pagamentoDoTurno(c, caixa, id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
     if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
+    if (m.tipo === 'comanda' && m.comanda == null && (m.parteMesa || m.antecipado)) falhar(409, 'Esta parte foi paga antes numa mesa que ainda está aberta. Para corrigir, feche a conta da mesa primeiro.');
     if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : m.frente ? 'Esta venda da Frente de caixa foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
@@ -2395,6 +2398,13 @@ async function mexerNaComanda(mesa, motivo, por, tirar) {
     const d = linha.dados;
     const em = Date.now();
     const tirados = tirar(d);
+    /* Mesa com uma parte paga antes: a conta não pode ficar menor que o que já foi pago (nem a mesa ser cancelada) */
+    const jaPagoAntes = valorParteAntes(d);
+    if (jaPagoAntes > 0) {
+      const consumo = arred(d.rodadas.reduce((s, x) => s + somaItens(x.itens), 0));
+      const comServico = arred(consumo + valorDoServico(servicoDaMesa({ ...linha, dados: d, total: consumo })));
+      if (!d.rodadas.length || comServico < jaPagoAntes - 0.005) falhar(409, `A ${mesaTexto(linha.mesa)} já tem ${reaisTexto(jaPagoAntes)} pagos antes. A conta não pode ficar menor que isso: feche a conta (com desconto, se precisar).`);
+    }
     /* Estoque: o que já tinha saído e ainda estava na cozinha volta (servido não volta) */
     await estoque.devolverDaMesa(c, linha.mesa, tirados, por);
     (d.cancelamentos ||= []).push(...tirados.map((t) => ({ em, por, motivo: porque, ...t })));
@@ -2492,20 +2502,33 @@ async function fecharLinhaComanda(c, caixa, linha, { pagamentos, pessoas = 1, aj
   conferirTotal(esperado, totalFinal, { ajuste, telaAntiga: true });
   const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
   const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
-  if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
+  /* Mesa com uma parte paga antes (Miguel, 18/12: "metade no Pix agora e o resto depois"): os pagamentos de agora
+     completam o que falta. As partes de antes já estão no caixa (pagarParteMesa) e entram na conta fechada. */
+  const antes = linha.dados.parteAntes?.pagamentos || [];
+  const jaPago = arred(antes.reduce((s, p) => s + Number(p.valor), 0));
+  if (jaPago > cobrar + 0.005) falhar(409, `A ${mesaTexto(linha.mesa)} já tem ${reaisTexto(jaPago)} pagos antes, mais que a conta (${reaisTexto(cobrar)}).`);
+  if (Math.abs(pago + jaPago - cobrar) > 0.02) {
+    if (jaPago > 0) falhar(400, `A ${mesaTexto(linha.mesa)} já tem ${reaisTexto(jaPago)} pagos antes: falta ${reaisTexto(arred(cobrar - jaPago))}. Atualize a tela e confira.`);
+    falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
+  }
 
   /* Serviço (lote 6): o desconto (ou acréscimo) é rateado na mesma proporção entre consumo e serviço; o serviço cobrado
      é dividido entre os pagamentos (centavos exatos) e, em cada um, por garçom (servicoPor) */
   /* Lote 9b (decisão do dono, seção 24): o ACRÉSCIMO é da loja e não aumenta o serviço (fica no consumo); o desconto continua rateado */
   const servCobrado = taxa > 0 ? Math.min(cent(taxa), Math.round((cent(taxa) * cent(cobrar)) / cent(totalFinal))) : 0;
-  const servPartes = servicoMesa.ratear(servCobrado, conferidos.map((p) => cent(p.valor)));
+  /* A parte paga antes já levou a fatia dela do serviço: os pagamentos de agora levam o resto */
+  const servAntes = antes.reduce((s, p) => s + cent(p.servico || 0), 0);
+  const servPartes = servicoMesa.ratear(Math.max(0, servCobrado - servAntes), conferidos.map((p) => cent(p.valor)));
   const servicoPor = servCobrado > 0 ? await servicoMesa.pesos(linha.dados, { nome: por, perfil: usuario?.perfil || perfil, usuario: usuario?.usuario || null },
     async (quem) => (await c.query('SELECT perfil, usuario FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0] || null) : [];
 
   const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
-  const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
+  const daAntes = antes.map((p) => ({ forma: p.forma, valor: Number(p.valor), ...(p.recebido != null ? { recebido: p.recebido } : {}), ...(p.troco != null ? { troco: p.troco } : {}),
+    ...(p.caixa != null ? { caixa: p.caixa, caixaNome: p.caixaNome || '' } : {}), antes: true }));
+  const todos = [...daAntes, ...conferidos];
+  const forma = todos.length > 1 ? 'misto' : todos[0].forma;
   const divisao = Math.min(50, Math.max(1, parseInt(pessoas, 10) || 1)); // em quantas pessoas a conta foi dividida
-  const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined,
+  const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: todos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined,
     ...(taxa > 0 ? { servicoBp: sv.bp, servicoCobrado: servCobrado / 100, servicoPor } : {}) };
   const { rows } = await c.query(
     'UPDATE comandas SET aberta = false, numero = $2, fechada_em = now(), dados = $3, total = $4 WHERE id = $1 RETURNING *',
@@ -2515,6 +2538,8 @@ async function fecharLinhaComanda(c, caixa, linha, { pagamentos, pessoas = 1, aj
     const servico = servPartes[i] > 0 ? { servico: servPartes[i] / 100, servicoBp: sv.bp, servicoPor } : {};
     await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)}${linha.dados.pessoa ? ` · ${linha.dados.pessoa}` : ''} · comanda #${n}`, ...p, ...servico, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
   }
+  /* A parte paga antes passa a ser desta comanda (Movimentações junta as partes pelo número da comanda) */
+  for (const p of antes) await ligarParteAntes(c, caixa, p.id, n, `${mesaTexto(linha.mesa)}${linha.dados.pessoa ? ` · ${linha.dados.pessoa}` : ''} · comanda #${n}`);
   const fechada = comandaDaLinha(rows[0]);
   /* Conta separada por pessoa: quem já recebeu o agradecimento numa parte não recebe de novo no fim */
   const ja = new Set(linha.dados.agradecidos || []);
@@ -2619,6 +2644,7 @@ async function receberParte(mesa, { itens: escolhidos, pessoa, pagamentos, ajust
     if (abertaEm != null && linha.dados.abertaEm && Number(abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, 'Esta mesa foi fechada e reaberta. Confira a conta.');
     conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
     const d = linha.dados;
+    if (valorParteAntes(d) > 0) falhar(409, `A ${mesaTexto(linha.mesa)} já tem ${reaisTexto(valorParteAntes(d))} pagos antes. Feche a conta da mesa inteira (Uma forma só ou Mais de uma forma).`);
     const mudou = () => falhar(409, 'A conta da mesa mudou em outro aparelho. Confira os itens e marque de novo.');
     const marcados = new Map();
     for (const e of escolhidos) {
@@ -2676,6 +2702,60 @@ async function receberParte(mesa, { itens: escolhidos, pessoa, pagamentos, ajust
   return { parte: r.fechada, tudo: !!r.tudo, comanda: r.comanda || null, ...(r.repetida ? { repetida: true } : {}) };
 }
 
+/* ---------- Mesa: uma parte paga agora, o resto depois (Miguel, 18/12) ----------
+   Ex.: a mesa paga metade no Pix agora e o resto mais tarde, em qualquer forma. Cada forma entra no caixa na hora
+   (venda do salão, "pago antes"), fica em dados.parteAntes da comanda aberta e a mesa continua aberta com o que falta.
+   No fechar conta, os pagamentos de agora completam o resto e a parte de antes passa a ser da comanda fechada.
+   Enquanto houver parte paga: sem separar por pessoa, sem mudar o serviço, e a conta não fica menor que o já pago. */
+const valorParteAntes = (d) => arred((d?.parteAntes?.pagamentos || []).reduce((s, p) => s + Number(p.valor), 0));
+async function ligarParteAntes(c, caixa, id, numero, ref) {
+  if (!id) return;
+  await c.query(`UPDATE caixa_movimentos SET comanda = $1,
+      descricao = CASE WHEN descricao LIKE 'Serviço · %' THEN 'Serviço · ' || $2 ELSE $2 END
+    WHERE origem = 'venda' AND comanda IS NULL AND pedido IS NULL AND detalhes->>'ref' = $3`, [Number(numero), ref, String(id)]);
+  if (usaJson(caixa)) {
+    const m = caixa.dados.movimentos.find((x) => x.id === id);
+    if (m) { m.comanda = Number(numero); m.ref = ref; delete m.parteMesa; await gravarTurno(c, caixa); }
+  }
+}
+async function pagarParteMesa(mesa, { pagamentos, esperado, abertaEm } = {}, por, perfil = '', usuario = null) {
+  if (!Array.isArray(pagamentos) || !pagamentos.length) falhar(400, 'Informe o pagamento.');
+  if (pagamentos.length > 10) falhar(400, 'Formas demais.');
+  if (pagamentos.some((p) => p?.forma === 'convenio')) falhar(400, 'Convênio não entra numa parte paga antes. Use o convênio no fechar conta.');
+  return db.tx(async (c) => {
+    const caixa = await exigirCaixa(c);
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    if (abertaEm != null && linha.dados.abertaEm && Number(abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, 'Esta mesa foi fechada e reaberta. Confira a conta.');
+    conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+    const sv = servicoDaMesa(linha);
+    const taxa = valorDoServico(sv);
+    const totalFinal = arred(Number(linha.total) + taxa);
+    conferirEsperado(esperado, totalFinal);
+    const conferidos = [];
+    for (const p of pagamentos) conferidos.push(await conferirPagamento(p, { canal: 'mesa', c }));
+    const d = linha.dados;
+    const jaPago = valorParteAntes(d);
+    const agora = arred(conferidos.reduce((s, p) => s + p.valor, 0));
+    if (arred(jaPago + agora) >= totalFinal - 0.005) falhar(400, `Com ${reaisTexto(agora)} a conta fica paga. Use "Confirmar pagamento e liberar mesa".`);
+    /* O serviço: cada parte leva a sua fatia (proporcional), para o serviço não ser contado duas vezes no fechamento */
+    const servPartes = taxa > 0 ? servicoMesa.ratear(Math.round((cent(taxa) * cent(agora)) / cent(totalFinal)), conferidos.map((p) => cent(p.valor))) : [];
+    const servicoPor = taxa > 0 ? await servicoMesa.pesos(d, { nome: por, perfil: usuario?.perfil || perfil, usuario: usuario?.usuario || null },
+      async (quem) => (await c.query('SELECT perfil, usuario FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0] || null) : [];
+    const ref = `${mesaTexto(linha.mesa)}${d.pessoa ? ` · ${d.pessoa}` : ''} · parte paga antes`;
+    const em = Date.now();
+    d.parteAntes ||= { pagamentos: [] };
+    for (const [i, p] of conferidos.entries()) {
+      const servico = servPartes[i] > 0 ? { servico: servPartes[i] / 100, servicoBp: sv.bp, servicoPor } : {};
+      const novo = await registrar(c, caixa, { tipo: 'comanda', comanda: null, parteMesa: true, antecipado: true, ref, ...p, ...servico, por });
+      d.parteAntes.pagamentos.push({ id: novo.id, forma: p.forma, valor: p.valor, ...(p.recebido != null ? { recebido: p.recebido, troco: p.troco } : {}),
+        caixa: novo.caixa ?? null, caixaNome: novo.caixaNome || '', ...(servPartes[i] > 0 ? { servico: servPartes[i] / 100 } : {}), por, em });
+    }
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return { comanda: comandaDaEquipe(nova, usuario), pago: agora, falta: arred(totalFinal - jaPago - agora) };
+  });
+}
+
 /**
  * Serviço da mesa (Etapa 5 · lote 6): incluir ou retirar o serviço da conta aberta. Sem motivo (decisão do dono):
  * registra quem fez e quando em dados.servicoMesa.historico. Respeita o "em recebimento" (outra pessoa recebendo: 409).
@@ -2689,6 +2769,7 @@ async function servicoNaComanda(mesa, { aplicar } = {}, por, usuario = null) {
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
     conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
     const d = linha.dados;
+    if (valorParteAntes(d) > 0) falhar(409, 'O serviço só pode ser incluído ou retirado antes do 1º pagamento.');
     const antes = servicoMesa.aplicado(d, cfg);
     /* Lote 9b: a escolha fica SEMPRE gravada na comanda (trocar o modo da loja depois não muda esta conta); o histórico
        ganha uma linha só quando mudou. A resposta vem do que foi gravado. */
@@ -4313,6 +4394,6 @@ module.exports = {
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, aReceber, valorAdiantado, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, dividirItemComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, pagarParteMesa, dividirItemComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, bloquearCliente, desbloquearCliente, excluirCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };

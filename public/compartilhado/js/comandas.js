@@ -81,6 +81,10 @@ window.Fomito = window.Fomito || {};
      Revisão: o abertaEm vem de quem chama, capturado quando a janela de fechar ABRIU. Lido aqui, na hora do envio, um
      reenvio depois de a mesa reabrir mandaria o da comanda nova e fecharia a conta errada. */
   const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado, abertaEm }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado, abertaEm });
+  /* Mesa: uma parte paga agora e o resto depois (Miguel, 18/12). A mesa continua aberta; a parte fica em c.parteAntes */
+  const pagarParte = (mesa, { pagamentos, esperado, abertaEm }) => Fomito.acao("POST", `/comandas/${mesa}/pagar-parte`, { pagamentos, esperado, abertaEm });
+  /** Quanto a mesa já pagou antes (0 se nada) */
+  const jaPagoAntes = (c) => Math.round((c?.parteAntes?.pagamentos || []).reduce((s, p) => s + Number(p.valor), 0) * 100) / 100;
 
   /**
    * Conta separada por pessoa (11/12): recebe só os itens marcados (itens: [{ rodada, item, qtd, id }]). Esses itens saem
@@ -216,5 +220,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, dividirItem, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, faltaServir, ESPERANDO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, pagarParte, jaPagoAntes, receberParte, servicoDaParte, dividirItem, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, faltaServir, ESPERANDO, hora, mesaTexto, totalMesas };
 })();

@@ -643,6 +643,8 @@ r.post('/comandas/:mesa/servico', exigirSalao('tela.comandas', 'tela.frente'), c
 r.post('/comandas/:mesa/fechar', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.fecharComanda(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Conta separada por pessoa (11/12): recebe só os itens marcados; a mesa continua aberta com o resto */
 r.post('/comandas/:mesa/receber-parte', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.receberParte(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
+/* Mesa: uma parte paga agora e o resto depois (18/12); a mesa continua aberta */
+r.post('/comandas/:mesa/pagar-parte', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.pagarParteMesa(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Dividir um item entre pessoas (a porção de duas ou três pessoas): vira partes "1/2 de ..." */
 r.post('/comandas/:mesa/rodadas/:r/itens/:i/dividir', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.dividirItemComanda(req.params.mesa, req.params.r, req.params.i, req.body || {}, nome(req), req.usuario)));
 

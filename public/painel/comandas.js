@@ -78,8 +78,8 @@ function cardMesaAguardando(c) {
       ${situacao}
       ${naCozinha ? `<span class="pequeno suave">${naCozinha > 1 ? `Mais ${naCozinha} pedidos ainda na cozinha` : "Mais 1 pedido ainda na cozinha"}</span>` : ""}
       ${!veValores() ? `<div class="entre">${qtdItensTexto(cmd.qtdItens(c))}</div>` : `<div class="entre">
-        <span class="pilha gap-0"><span class="pequeno fraco">Total da mesa${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c))}</span></span>
-        ${cmd.servico(c) ? `<button class="btn btn--contorno btn--sm" data-servico-mesa="${c.mesa}" data-aplicar="${cmd.servico(c).aplicado ? 0 : 1}">${cmd.servico(c).aplicado ? "Retirar serviço" : "Incluir serviço"}</button>` : ""}
+        <span class="pilha gap-0"><span class="pequeno fraco">${cmd.jaPagoAntes(c) ? "Falta pagar" : "Total da mesa"}${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c) - cmd.jaPagoAntes(c))}</span>${cmd.jaPagoAntes(c) ? `<span class="pequeno suave">Já pagou ${moeda(cmd.jaPagoAntes(c))} antes · conta ${moeda(cmd.totalComServico(c))}</span>` : ""}</span>
+        ${cmd.servico(c) && !cmd.jaPagoAntes(c) ? `<button class="btn btn--contorno btn--sm" data-servico-mesa="${c.mesa}" data-aplicar="${cmd.servico(c).aplicado ? 0 : 1}">${cmd.servico(c).aplicado ? "Retirar serviço" : "Incluir serviço"}</button>` : ""}
         <button class="btn btn--primario btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
       </div>`}
     </div>`;
