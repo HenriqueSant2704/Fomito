@@ -110,6 +110,7 @@ const TABELA = [
   ['POST /comandas/:mesa/cancelar',                      'balcao', 'pode pedidos.cancelar'],
   ['POST /comandas/:mesa/fechar',                        'garcom', 'salao tela.comandas|tela.frente'],
   ['POST /comandas/:mesa/receber-parte',                 'garcom', 'salao tela.comandas|tela.frente'],
+  ['POST /comandas/:mesa/pagar-parte',                   'garcom', 'salao tela.comandas|tela.frente'], // 18/12: uma parte agora, o resto depois
   ['POST /comandas/:mesa/rodadas/:r/itens/:i/dividir',   'garcom', 'salao tela.comandas|tela.frente'],
   ['POST /comandas/:mesa/servico',                       'garcom', 'salao tela.comandas|tela.frente'], // Etapa 5: incluir ou retirar o serviço
   ['GET /convenios',                                     'balcao', 'pode tela.convenios'],
