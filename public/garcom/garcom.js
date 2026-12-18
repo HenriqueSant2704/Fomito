@@ -257,7 +257,7 @@ function renderComanda() {
     ${m.status === "conta" && contaPeloCliente(c) ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
     <div class="comanda__itens">${itensHtml}${blocoJaPagaram(c)}</div>
     <div class="comanda__rodape">
-      <div class="entre"><span class="forte">${c?.partesPagas?.length ? "Falta pagar na mesa" : "Total da mesa"}</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
+      <div class="entre"><span class="forte">${c?.partesPagas?.length || comandas.jaPagoAntes(c) ? "Falta pagar na mesa" : "Total da mesa"}</span><span class="preco comanda__total">${moeda(totalMesa(m) - comandas.jaPagoAntes(c))}</span></div>
       ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda title="Para a comanda aberta por engano">${icone("lixo", "ic--sm")} Cancelar comanda</button>` : ""}
       ${blocoMandarCaixa(c)}
       ${c && comandas.faltaServir(c).length ? `<p class="pequeno falta-servir__nota">${icone("relogio", "ic--sm")}<span>${comandas.faltaServir(c).length === 1 ? "Falta servir 1 pedido" : `Faltam servir ${comandas.faltaServir(c).length} pedidos`}. A conta só fecha depois que tudo for servido.</span></p>` : ""}
@@ -574,9 +574,15 @@ function recebendoNoCaixa(c) {
 /* Conta separada por pessoa (11/12): quem já pagou a sua parte desta mesa */
 function blocoJaPagaram(c, titulo = "Já pagaram separado") {
   const partes = c?.partesPagas || [];
-  if (!partes.length) return "";
   const nomes = Fomito.caixa.FORMAS_TODAS;
-  return `<div class="ja-pagaram">
+  /* Parte paga antes (18/12): ex.: metade no Pix agora e o resto depois */
+  const antes = c?.parteAntes?.pagamentos || [];
+  const blocoAntes = antes.length ? `<div class="ja-pagaram">
+    <span class="rotulo">Já pago antes</span>
+    ${antes.map((p) => `<div class="pago">${icone("check", "ic--sm")}<span class="flex1">${esc(nomes[p.forma] || p.forma)} <span class="pequeno suave">· ${comandas.hora(p.em)}${p.por ? ` · ${esc(p.por)}` : ""}</span></span><b class="num">${moeda(p.valor)}</b></div>`).join("")}
+  </div>` : "";
+  if (!partes.length) return blocoAntes;
+  return `${blocoAntes}<div class="ja-pagaram">
     <span class="rotulo">${titulo}</span>
     ${partes.map((p) => `<div class="pago">${icone("check", "ic--sm")}<span class="flex1">${esc(p.pessoa || "Uma pessoa")} <span class="pequeno suave">· ${comandas.hora(p.em)}${(p.formas || []).length ? ` · ${[...new Set(p.formas)].map((f) => nomes[f] || f).join(" + ")}` : ""}</span></span><b class="num">${moeda(p.valor)}</b></div>`).join("")}
   </div>`;
@@ -672,7 +678,7 @@ function abrirFechamento(mesa, parte = null) {
   const ET = Fomito.etapasPag;
   const temValor = AV.permitido();
   let modo = "uma";
-  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma" };
+  const NOME_MODO = { uma: "Uma forma só", partes: "Mais de uma forma", parte: "Parte agora, resto depois" };
   const etapas = () => [
     ...(temValor ? [{ id: "valor", nome: "Valor", resumo: moeda(cobrar()) }] : []),
     { id: "como", nome: "Como vai pagar", resumo: modo === "dividir" ? `Dividir em ${conta.pessoas}` : NOME_MODO[modo] },
@@ -681,7 +687,9 @@ function abrirFechamento(mesa, parte = null) {
   let etapa = temValor ? "valor" : "como";
   const totalFinal = () => (parte ? arred(parte.consumo + comandas.servicoDaParte(mesa.comanda, parte.consumo)) : arred(totalMesa(mesa)));
   const cobrar = () => AV.cobrado(aj, totalFinal()); // o consumo, ou o valor combinado com desconto / a mais
-  const pago = () => arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0));
+  /* Parte paga antes (18/12): o que a mesa já pagou numa vez anterior (fica no caixa; aqui só desconta) */
+  const jaAntes = () => (parte ? 0 : comandas.jaPagoAntes(mesa.comanda));
+  const pago = () => arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0) + jaAntes());
   const restante = () => arred(cobrar() - pago());
   /* Valor desta forma: o que o garçom digitou ou, por padrão, o que falta (ou a parte de cada pessoa) */
   const valorAtual = () => {
@@ -734,12 +742,27 @@ function abrirFechamento(mesa, parte = null) {
     }
     const erro = problema();
     const parcial = valorAtual() < restante() - 0.005;
+    const msgErro = erro && (conta.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : "";
+    /* Uma parte agora, o resto depois: o botão principal registra o que foi pago e a mesa continua aberta */
+    if (modo === "parte") {
+      const digitada = !erro && parcial ? valorAtual() : 0;
+      const agora = arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0) + digitada);
+      const pode = caixaAberto() && (digitada > 0 || conta.pagamentos.length > 0);
+      return `${conta.valor !== "" || conta.recebido !== "" ? msgErro : ""}
+        <button type="button" class="btn btn--primario btn--bloco btn--duas-linhas" data-resto-depois ${pode ? "" : "disabled"}>${icone("check", "ic--sm")}${pode ? `<span class="btn__textos"><span>Confirmar ${moeda(agora)} agora</span><small>${moeda(arred(restante() - digitada))} fica na mesa para depois</small></span>` : " Digite quanto o cliente pagou agora"}</button>
+        ${digitada > 0 ? `<button type="button" class="btn btn--contorno btn--bloco" data-confirmar>${icone("mais", "ic--sm")} Pagou também em outra forma</button>` : ""}`;
+    }
+    const digitadaP = !erro && parcial ? valorAtual() : 0;
+    const podeDepois = podeRestoDepois() && conta.partes && (conta.pagamentos.length > 0 || digitadaP > 0);
     return `
-      ${erro && (conta.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : ""}
+      ${msgErro}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>
         ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : parte ? `Confirmar pagamento de ${esc(parte.pessoa || "esta pessoa")}` : "Confirmar pagamento e liberar mesa"}
-      </button>`;
+      </button>
+      ${podeDepois ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Pagar o resto depois</span><small>${moeda(arred(restante() - digitadaP))} fica na mesa</small></span></button>` : ""}`;
   }
+  /* Deixar o resto para depois (18/12): só na conta da mesa inteira, sem desconto ou valor a mais, sem dividir */
+  const podeRestoDepois = () => !parte && !AV.mudou(aj, totalFinal()) && conta.pessoas === 1 && !conta.pagamentos.some((p) => p.forma === "convenio") && conta.forma !== "convenio";
 
   /* "12 itens consumidos" ou, com desconto, "Consumo R$ 80,00 · desconto R$ 5,00" */
   /* Serviço da mesa (lote 9): a linha com Retirar/Incluir (só antes do 1º pagamento: depois, a correção é no Caixa) */
@@ -751,7 +774,7 @@ function abrirFechamento(mesa, parte = null) {
       return v ? `<div class="entre conta__servico"><span class="pequeno">${comandas.textoServico(sv)}: <b class="num">${moeda(v)}</b> <span class="fraco">· consumo ${moeda(parte.consumo)}</span></span></div>` : "";
     }
     return `<div class="entre conta__servico"><span class="pequeno">${comandas.textoServico(sv)}: ${sv.aplicado ? `<b class="num">${moeda(sv.valor)}</b>` : "retirado"} <span class="fraco">· consumo ${moeda(comandas.total(mesa.comanda))}</span></span>
-      <button class="btn btn--contorno btn--sm" data-servico-conta="${sv.aplicado ? 0 : 1}" ${conta.pagamentos.length ? "disabled title=\"Já há pagamento registrado\"" : ""}>${sv.aplicado ? "Retirar serviço" : "Incluir serviço"}</button></div>`;
+      <button class="btn btn--contorno btn--sm" data-servico-conta="${sv.aplicado ? 0 : 1}" ${conta.pagamentos.length || jaAntes() ? "disabled title=\"Já há pagamento registrado\"" : ""}>${sv.aplicado ? "Retirar serviço" : "Incluir serviço"}</button></div>`;
   }
 
   function linhaConsumo() {
@@ -771,11 +794,13 @@ function abrirFechamento(mesa, parte = null) {
 
   /* Etapa "Como vai pagar": os botões grandes. Separar por pessoa abre a escolha dos itens (só com 2 itens ou mais). */
   function corpoComo() {
-    const podeSeparar = !parte && comandas.qtdItens(mesa.comanda) >= 2;
+    const antes = jaAntes() > 0; // já pagou uma parte antes: só falta o resto (sem dividir nem separar)
+    const podeSeparar = !parte && !antes && comandas.qtdItens(mesa.comanda) >= 2;
     return `<span class="rotulo-campo">Como vão pagar?</span>${ET.escolhas([
-      { id: "uma", icone: "check", titulo: "Uma forma só", texto: parte ? `${parte.pessoa || "A pessoa"} paga tudo numa forma` : "Uma pessoa paga tudo numa forma" },
+      { id: "uma", icone: "check", titulo: "Uma forma só", texto: parte ? `${parte.pessoa || "A pessoa"} paga tudo numa forma` : antes ? "O resto todo numa forma" : "Uma pessoa paga tudo numa forma" },
       { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
-      ...(parte ? [] : [{ id: "dividir", icone: "pessoas", titulo: "Dividir igual entre pessoas", texto: "Ex.: 3 pessoas pagam o mesmo valor cada" }]),
+      ...(podeRestoDepois() ? [{ id: "parte", icone: "relogio", titulo: "Uma parte agora, o resto depois", texto: "Ex.: metade no Pix agora e o resto depois, em qualquer forma. A mesa continua aberta." }] : []),
+      ...(parte || antes ? [] : [{ id: "dividir", icone: "pessoas", titulo: "Dividir igual entre pessoas", texto: "Ex.: 3 pessoas pagam o mesmo valor cada" }]),
       ...(podeSeparar ? [{ id: "separar", icone: "usuario", titulo: "Separar por pessoa", texto: "Cada pessoa paga só o que consumiu" }] : []),
     ])}`;
   }
@@ -783,9 +808,9 @@ function abrirFechamento(mesa, parte = null) {
     if (m === "separar") { camada.remove(); return abrirSeparar(mesa); }
     modo = m;
     etapa = "pagamento";
-    Object.assign(conta, { partes: m === "partes", pessoas: m === "dividir" ? Math.max(2, conta.pessoas) : 1, valor: "", recebido: "" });
+    Object.assign(conta, { partes: m === "partes" || m === "parte", pessoas: m === "dividir" ? Math.max(2, conta.pessoas) : 1, valor: "", recebido: "" });
     render();
-    $(m === "partes" ? "#valorForma, #recebido" : "[data-forma]", camada)?.focus();
+    $(conta.partes ? "#valorForma, #recebido" : "[data-forma]", camada)?.focus();
   }
   function irPara(id) {
     /* Com pagamento registrado, só dá para voltar ao Valor (ex.: desconto depois de uma parte paga); o jeito de pagar fica */
@@ -812,8 +837,9 @@ function abrirFechamento(mesa, parte = null) {
 
         ${ET.barra(etapas(), etapa)}
         <div class="conta__total">
-          <span class="rotulo">Total a pagar</span>
-          <span class="preco" id="contaCobrar">${moeda(cobrar())}</span>
+          <span class="rotulo">${jaAntes() ? "Falta pagar" : "Total a pagar"}</span>
+          <span class="preco" id="contaCobrar">${moeda(jaAntes() ? arred(cobrar() - jaAntes()) : cobrar())}</span>
+          ${jaAntes() ? `<span class="pequeno suave num">Conta ${moeda(cobrar())} · já pagou ${moeda(jaAntes())} antes</span>` : ""}
           <span class="pequeno suave num" id="contaConsumo">${linhaConsumo()}</span>
         </div>
         ${etapa === etapas()[0].id ? `${blocoServico()}${parte ? "" : blocoJaPagaram(mesa.comanda)}` : ""}
@@ -858,7 +884,8 @@ function abrirFechamento(mesa, parte = null) {
           ${conta.partes && conta.forma === "dinheiro"
             ? `<span class="pequeno fraco">No dinheiro, digite abaixo quanto o cliente entregou. Se for menos que <span id="contaFaltaDinheiro">${moeda(restante())}</span>, o resto fica para a próxima forma.</span>`
             : Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" ${conta.partes ? `placeholder="${moeda(restante()).replace(/^R\$\s?/, "")}"` : ""} value="${conta.valor !== "" ? conta.valor : conta.partes ? "" : valorAtual().toFixed(2).replace(".", ",")}">`)}
-          ${conta.partes && conta.forma !== "dinheiro" ? `<span class="pequeno fraco">Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 e toque em Registrar. Depois escolha a outra forma.</span>` : ""}
+          ${modo === "parte" ? `<span class="pequeno fraco">Digite quanto o cliente pagou agora. O resto fica na mesa e pode ser pago depois, em qualquer forma.</span>`
+            : conta.partes && conta.forma !== "dinheiro" ? `<span class="pequeno fraco">Ex.: o cliente paga R$ 17,00 no Pix e o resto em dinheiro: digite 17,00 e toque em Registrar. Depois escolha a outra forma.</span>` : ""}
         </div>
 
         ${conta.forma === "dinheiro" ? `
@@ -877,7 +904,7 @@ function abrirFechamento(mesa, parte = null) {
   }
   const atualizarParcial = () => {
     /* Mudou o valor cobrado: total, por pessoa e o valor desta forma (se o garçom não digitou outro) */
-    $("#contaCobrar", camada).textContent = moeda(cobrar());
+    $("#contaCobrar", camada).textContent = moeda(jaAntes() ? arred(cobrar() - jaAntes()) : cobrar());
     /* 18/12 (Miguel): com uma parte já paga, o desconto também muda o "Falta pagar" e o que falta no modo em partes */
     if ($("#contaFalta", camada)) { $("#contaFalta", camada).textContent = moeda(restante()); $("#contaFaltaTexto", camada).textContent = textoFalta(); }
     if ($("#contaFaltaDinheiro", camada)) $("#contaFaltaDinheiro", camada).textContent = moeda(restante());
@@ -921,6 +948,31 @@ function abrirFechamento(mesa, parte = null) {
     atualizarTudo();
     const dif = AV.mudou(aj, totalFinal()) ? ` · ${AV.rotuloMeio(AV.diferenca(aj, totalFinal()))}` : "";
     toast(`Mesa ${mesa.numero} paga e liberada${dif}${troco ? ` · troco ${moeda(troco)}` : ""}`);
+  }
+
+  /* Uma parte agora, o resto depois (Miguel, 18/12): o que foi pago (e o que está digitado, se estiver certo) entra no
+     caixa agora; a mesa continua aberta com o resto, que pode ser pago depois em qualquer forma */
+  let enviandoParte = false;
+  async function pagarAgoraRestoDepois() {
+    if (enviandoParte || etapa !== "pagamento" || !podeRestoDepois()) return;
+    const lista = [...conta.pagamentos];
+    if (!problema() && valorAtual() < restante() - 0.005) {
+      const v = valorAtual();
+      const p = { forma: conta.forma, valor: v, caixa: conta.caixa, caixaNome: CR.agora().find((k) => k.id === conta.caixa)?.nome || "" };
+      if (conta.forma === "dinheiro") Object.assign(p, { recebido: numero(conta.recebido), troco: arred(numero(conta.recebido) - v) });
+      lista.push(p);
+    }
+    if (!lista.length) return toast("Digite quanto o cliente pagou agora.", "info");
+    const agora = arred(lista.reduce((s, p) => s + p.valor, 0));
+    const troco = lista.reduce((s, p) => s + (p.troco || 0), 0);
+    enviandoParte = true;
+    let r;
+    try {
+      r = await comandas.pagarParte(mesa.numero, { pagamentos: lista.map(({ caixaNome: _n, ...p }) => p), esperado: totalFinal(), abertaEm });
+    } finally { enviandoParte = false; }
+    camada.remove();
+    atualizarTudo();
+    toast(`Mesa ${mesa.numero}: ${moeda(agora)} pago agora${troco ? ` · troco ${moeda(troco)}` : ""}. Falta ${moeda(r?.falta ?? 0)}: a mesa continua aberta.`, "check");
   }
 
   /* Conta separada por pessoa: só os itens desta pessoa saem da mesa; a mesa continua com o resto (ou fica livre, se era o fim) */
@@ -973,9 +1025,10 @@ function abrirFechamento(mesa, parte = null) {
     if (nota) { conta.recebido = Number(nota.dataset.nota).toFixed(2).replace(".", ","); $("#recebido", camada).value = conta.recebido; return atualizarParcial(); }
     const remover = e.target.closest("[data-remover]");
     if (remover) { conta.pagamentos.splice(Number(remover.dataset.remover), 1); return render(); }
+    if (e.target.closest("[data-resto-depois]")) return pagarAgoraRestoDepois();
     if (e.target.closest("[data-confirmar]")) confirmar();
     const sv = e.target.closest("[data-servico-conta]");
-    if (sv && !conta.pagamentos.length) {
+    if (sv && !conta.pagamentos.length && !jaAntes()) {
       comandas.servicoNaConta(mesa.numero, sv.dataset.servicoConta === "1").then((c) => { mesa.comanda = c; conta.valor = ""; render(); });
     }
   });

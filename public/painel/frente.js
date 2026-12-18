@@ -798,7 +798,7 @@ function frRecebendoOutro(x) {
   return r && r.quem !== frEu() && Number(r.ate) > Date.now() ? r : null;
 }
 function frContas() {
-  const mesas = Fomito.comandas.abertas().filter((c) => c.rodadas?.length)
+  const mesas = Fomito.comandas.abertas().filter((c) => c.rodadas?.length && !Fomito.comandas.jaPagoAntes(c)) // 18/12: com parte paga, recebe em Comandas
     .sort((a, b) => (b.pediuConta ? 1 : 0) - (a.pediuConta ? 1 : 0) || (a.pediuConta ? (a.contaPedidaEm || 0) - (b.contaPedidaEm || 0) : (a.abertaEm || 0) - (b.abertaEm || 0)))
     .map((c) => ({ chave: `mesa:${c.mesa}`, tipo: "mesa", id: c.mesa, c }));
   const retiradas = Fomito.pedidos.lista()
@@ -817,7 +817,7 @@ function frAlvoConta() {
   if (!k) return null;
   if (k.tipo === "mesa") {
     const c = Fomito.comandas.daMesa(k.id);
-    if (!c) return null;
+    if (!c || Fomito.comandas.jaPagoAntes(c)) return null;
     return { tipo: "mesa", c, titulo: Fomito.comandas.mesaTexto(c.mesa), total: frArred(Fomito.comandas.totalComServico(c)), recebendo: frRecebendoOutro(c) }; // lote 9: com o serviço
   }
   const p = Fomito.pedidos.doNumero(k.id);

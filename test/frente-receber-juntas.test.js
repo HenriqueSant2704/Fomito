@@ -428,7 +428,7 @@ test('tela: marcar contas, reservar todas (a de outra pessoa fica de fora), rece
     alertas: { imprimirJuntas: (r) => impressos.push(r) },
     Fomito: {
       NOMES_FORMAS: {}, iconeForma: () => '', esc: (t) => String(t ?? ''),
-      comandas: { abertas: () => [mesa3], mesaTexto: (n) => `Mesa ${String(n).padStart(2, '0')}`, totalComServico: (c) => c.total * 1.1 },
+      comandas: { abertas: () => [mesa3], mesaTexto: (n) => `Mesa ${String(n).padStart(2, '0')}`, totalComServico: (c) => c.total * 1.1, jaPagoAntes: () => 0 },
       pedidos: { lista: () => [p13, p12], pagoAntes: () => false, aCobrar: (p) => p.total },
       turno: { conferir: () => true },
       sincronizar: async () => {},
