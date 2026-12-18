@@ -452,44 +452,71 @@ function acaoDoPedido(p) {
 /* Todos os itens sem "Vai para a cozinha" (igual ao servidor: item fora do cardápio conta como cozinha) */
 const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) => dados.produtos.find((x) => x.id === Number(id))?.cozinha === false);
 
-/* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
-const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
 
-/* Quem está com o pedido depois de pronto. Receber várias contas juntas (07/12): "Recebida junto com…" no fim */
+/* Quem está com o pedido depois de pronto. Receber várias contas juntas (07/12): "Recebida junto com…" numa linha própria */
 function situacaoEntrega(p) {
-  const html = situacaoDoPedido(p);
   const junto = Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num });
-  return junto && html ? html.replace(/<\/span><\/div>$/, ` · ${Fomito.esc(junto)}</span></div>`) : html;
+  return situacaoDoPedido(p, junto ? [Fomito.esc(junto)] : []);
 }
-function situacaoDoPedido(p) {
+
+/* 18/12 (Miguel: "fica muito jogado"): a mensagem do pedido em blocos, cada informação na sua linha:
+   1) o que aconteceu e a hora, em negrito (e o selo "Pago antes", quando for o caso)
+   2) quem fez, pequeno
+   3) a listinha do pagamento (Total pago e uma linha por forma, padrão de 18/12)
+   4) os avisos que sobram (desconto, recebida junto, parte paga antes), cada um numa linha
+   O mesmo desenho serve para retirada, entrega, Frente de caixa, mesa fechada e cancelado. */
+function blocoSituacao({ classe = "concluido", ic = "check", titulo, selo = "", quem = "", lista = "", notas = [] }) {
+  const avisos = notas.filter(Boolean);
+  return `<div class="pedido__situacao pedido__situacao--${classe} situacao">${icone(ic, "ic--sm")}<div class="situacao__corpo">
+    <div class="situacao__topo"><b>${titulo}</b>${selo ? `<span class="situacao__selo">${selo}</span>` : ""}</div>
+    ${quem ? `<span class="situacao__quem">${quem}</span>` : ""}${lista}
+    ${avisos.length ? `<div class="situacao__notas">${avisos.map((n) => `<span>${n}</span>`).join("")}</div>` : ""}
+  </div></div>`;
+}
+/* Desconto ou valor a mais cobrado na hora (item 20), como aviso do bloco */
+const notaAjuste = (p) => (p.ajusteValor?.diferenca && veValores() ? `<b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotulo(p.ajusteValor.diferenca)}</b>${p.ajusteValor.motivo ? ` · ${Fomito.esc(p.ajusteValor.motivo)}` : ""}` : "");
+/* "Pix R$ 20,00 pago antes, às 09:50 (Ana)": a parte paga antes de concluir (18/12) */
+function notaParteAntes(p) {
+  const a = p.adiantado;
+  if (!a?.pagamentos?.length) return "";
+  const formas = a.pagamentos.map((x) => `${Fomito.esc(Fomito.formaPag(x.forma)?.nome || x.forma)} ${moeda(Number(x.valor) || 0)}`).join(" + ");
+  return `${formas} pago antes${a.em ? `, às ${Fomito.pedidos.hora(a.em)}` : ""}${a.por ? `, por ${Fomito.esc(a.por)}` : ""}`;
+}
+/* "por Ana" (sem nome, nada) */
+const porQuem = (nome) => (nome ? `por ${Fomito.esc(nome)}` : "");
+
+function situacaoDoPedido(p, notasExtras = []) {
   const h = Fomito.pedidos.hora;
-  const pago = p.pagoAntes
-    ? ` · <b>já estava pago</b> (${Fomito.esc(Fomito.pedidos.textoPartes(p) || (Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix"))})`
-    : p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
+  const valores = veValores();
+  const antes = !!p.pagoAntes;
+  const lista = valores && (p.pagoCom || p.pagamentos?.length) ? Fomito.pedidos.listaPago(p) : "";
+  const notas = [
+    valores && antes && p.pagoEm ? `Pago antes ${p.modo === "entrega" ? "da entrega" : "da retirada"}, às ${h(p.pagoEm)}${p.pagoPor ? `, por ${Fomito.esc(p.pagoPor)}` : ""}` : "",
+    valores && !antes ? notaParteAntes(p) : "",
+    notaAjuste(p),
+    ...notasExtras,
+  ];
+  const selo = antes && valores ? "Pago antes" : "";
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
-    /* Etapa 3: venda da Frente de caixa e retirada paga em várias formas ("misto" e a lista das formas) */
-    if (p.origem === "frente") return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Vendido às ${h(p.entregueEm || p.criadoEm)}${p.vendidoPor ? `, por <b>${Fomito.esc(p.vendidoPor)}</b>` : ""}${Fomito.pedidos.textoFormas(p) ? ` · ${Fomito.pedidos.textoFormas(p)}` : ""}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
-    if (p.pagamentos?.length > 1 && !p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""} · ${Fomito.pedidos.textoFormas(p)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
-    if (p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${pago}${seloAjuste(p)}</span></div>`;
-    const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
-    return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
+    /* Etapa 3: venda da Frente de caixa */
+    if (p.origem === "frente") return blocoSituacao({ titulo: `Vendido às ${h(p.entregueEm || p.criadoEm)}`, quem: porQuem(p.vendidoPor), lista, notas });
+    return blocoSituacao({ titulo: `Retirado às ${h(p.entregueEm)}`, selo, quem: porQuem(p.retiradoPor), lista, notas });
   }
-  const texto = {
-    pronto: `${icone("relogio", "ic--sm")}<span>Aguardando a saída do motoboy</span>`,
-    rota: `${icone("entrega", "ic--sm")}<span>Com <b>${p.motoboy}</b> · saiu às ${h(p.saiuEm)}</span>`,
-    concluido: `${icone("check", "ic--sm")}<span>Entregue por <b>${p.motoboy || "motoboy"}</b> às ${h(p.entregueEm)}${pago}${seloAjuste(p)}</span>`,
-  }[p.status];
-  return texto ? `<div class="pedido__situacao pedido__situacao--${p.status}">${texto}</div>` : "";
+  if (p.status === "pronto") return blocoSituacao({ classe: "pronto", ic: "relogio", titulo: "Aguardando a saída do motoboy", notas: notasExtras });
+  if (p.status === "rota") return blocoSituacao({ classe: "rota", ic: "entrega", titulo: `Saiu para entrega às ${h(p.saiuEm)}`, quem: p.motoboy ? `com ${Fomito.esc(p.motoboy)}` : "", notas: notasExtras });
+  if (p.status === "concluido") return blocoSituacao({ titulo: `Entregue às ${h(p.entregueEm)}`, selo, quem: porQuem(p.motoboy || "motoboy"), lista, notas });
+  return "";
 }
 
 /* Pedido cancelado: o motivo que foi para o cliente, quem cancelou e a hora */
 function motivoCancelado(p) {
   if (p.status !== "cancelado") return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const h = Fomito.pedidos.hora;
   /* Mesclar pedidos (11/12): não é cancelamento, os itens e o valor foram para o outro pedido */
-  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mesclar", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
-  return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
+  if (p.juntadoNo) return blocoSituacao({ classe: "mesclado", ic: "mesclar", titulo: `Mesclado no pedido #${p.juntadoNo.num}`, quem: [porQuem(p.juntadoNo.por), p.juntadoNo.em ? `às ${h(p.juntadoNo.em)}` : ""].filter(Boolean).join(" "), notas: [`Os itens e o valor estão no #${p.juntadoNo.num}.`] });
+  return blocoSituacao({ classe: "cancelado", ic: "fechar", titulo: `Cancelado${p.canceladoEm ? ` às ${h(p.canceladoEm)}` : ""}`, quem: p.canceladoPor ? `por ${esc(p.canceladoPor)}` : "", notas: [p.motivoCancelamento ? `Motivo: ${esc(p.motivoCancelamento)}` : ""] });
 }
 
 /* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
