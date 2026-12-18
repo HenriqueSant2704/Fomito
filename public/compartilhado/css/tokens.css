@@ -20,6 +20,17 @@
   /* Sombra da vitrine (17/12, Miguel): fica SEMPRE neste roxo escuro. A cor escolhida pelo restaurante nao muda
      esta (config.js nao mexe nela), para uma cor clara como o vermelho nao manchar a foto. */
   --sombra-vitrine: #2A1757;
+  /* Aviso da promocao na Mensalidade (18/12, Miguel): cores FIXAS (config.js nao mexe), para chamar atencao em qualquer tema */
+  --promo-fundo-1: #1B1030;
+  --promo-fundo-2: #34195F;
+  --promo-fundo-3: #52267F;
+  --promo-ouro-claro: #FBE29A;
+  --promo-ouro: #C8922A;
+  --promo-ouro-brilho: #FFF3C4;
+  --promo-ouro-escuro: #B07A1C;
+  --promo-ouro-selo: #D9A441;
+  --promo-texto-selo: #2A1757;
+  --promo-texto: #FFFFFF;
   --roxo-hover: #3D2276;
   --roxo-medio: #7A62B8;
   --roxo-claro: #F1EDF9;
