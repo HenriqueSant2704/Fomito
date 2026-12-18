@@ -772,7 +772,7 @@ function abrirFechamento(mesa, parte = null) {
           ${icone("seta", "ic--sm")}
         </button>`}
 
-        <div class="divisao card" ${parte ? "hidden" : ""}>
+        <div class="divisao card" ${parte || ((conta.pagamentos.length || conta.partes) && conta.pessoas === 1) ? "hidden" : ""}>
           <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Bloqueado: já há pagamento registrado. Para alterar, solicite ao Caixa.` : ""}</div></div>
           <div class="qtd"><button data-p="-1" aria-label="Menos pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${conta.pessoas}</span><button data-p="1" aria-label="Mais pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div>
         </div>
