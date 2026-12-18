@@ -533,7 +533,8 @@ function seloPagamento(p) {
   const a = p.ajustePedido;
   const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
   return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
-    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> ${Fomito.pedidos.textoPartes(p) ? `em partes (${Fomito.esc(Fomito.pedidos.textoPartes(p))})` : `em ${String(forma).toLowerCase()}`}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
+    /* 18/12 (Miguel): listinha simples (Total pago / Pix / Dinheiro) no lugar da frase */
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<div class="pilha gap-4 min-0" style="flex:1"><b>Já pago · não cobrar</b>${Fomito.pedidos.listaPago(p, { curto: true })}<span class="pequeno">${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}</span></div></div>` : "");
 }
 
 /* Sem valores (Cozinha): no lugar do preço, quantos itens o pedido tem */

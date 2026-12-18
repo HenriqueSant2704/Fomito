@@ -55,6 +55,13 @@ window.Fomito = window.Fomito || {};
     if (lista.length > 1) return `misto (${lista.map((x) => `${min(x.nome)} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" · ")})`;
     return lista[0] ? min(lista[0].nome) : "";
   };
+  /** Já pago (18/12, pedido do Miguel: "Total 50 / Pix 25 / Dinheiro 25"): a listinha do valor pago, uma linha por forma.
+      HTML (pedido__situacao do painel): Total em negrito; no dinheiro, "recebeu X, troco Y" pequeno embaixo. */
+  const listaPago = (p, { curto = false } = {}) => { // curto: no cartão, sem o "recebeu / troco"
+    const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const linhas = formasPagas(p).map((x) => `<div class="pago-lista__linha"><span>${esc(x.nome)}${!curto && x.forma === "dinheiro" && x.recebido != null && Number(x.troco) > 0 ? `<small>recebeu ${Fomito.moeda(Number(x.recebido))}, troco ${Fomito.moeda(Number(x.troco))}</small>` : ""}</span><span class="num">${Fomito.moeda(Number(x.valor) || 0)}</span></div>`).join("");
+    return `<div class="pago-lista"><div class="pago-lista__linha pago-lista__total"><span>${p.pag === "convenio" ? "Total no convênio" : "Total pago"}</span><span class="num">${Fomito.moeda(valorPago(p))}</span></div>${linhas}</div>`;
+  };
   /** Pago em mais de uma forma (18/12): "Pix R$ 17,00 + dinheiro R$ 100,00"; uma forma só: null */
   const textoPartes = (p) => {
     const lista = formasPagas(p);
