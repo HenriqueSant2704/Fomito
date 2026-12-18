@@ -1047,7 +1047,14 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   let pagamentoAntes = null;
   let partesAntes = null; // pago em mais de uma forma (18/12)
   let ajusteAntes = null;
-  if (antes && Array.isArray(antes.pagamentos) && antes.pagamentos.length) {
+  let adiantadoAntes = null; // pago só uma parte antes (18/12)
+  if (antes && antes.parcial === true && Array.isArray(antes.pagamentos) && antes.pagamentos.length) {
+    /* "Já foi pago" só em parte: o resto fica para a entrega ou a retirada (em qualquer forma). Sem desconto aqui. */
+    if (antes.ajuste) falhar(400, 'Para pagar só uma parte antes, não use "Cobrar outro valor". Dê o desconto no pedido antes.');
+    conferirTotal(antes.esperado, total, { exigir: true });
+    adiantadoAntes = await conferirPartes(antes.pagamentos, total, { canal: modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, parcial: true });
+    dados.troco = null; // o troco do resto o motoboy vê na hora
+  } else if (antes && Array.isArray(antes.pagamentos) && antes.pagamentos.length) {
     /* "Já foi pago" em partes (Miguel, 18/12): ex.: R$ 17 no Pix e R$ 100 em dinheiro. As partes somam o valor a cobrar;
        cada forma vira um lançamento no caixa (registrarPagoAntesPartes). O total mostrado é obrigatório. */
     ajusteAntes = conferirAjuste(total, antes.ajuste, por, usuario || perfil);
@@ -1078,6 +1085,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
       : await db.tx(async (c) => {
         const caixa = await exigirCaixa(c, { doDia: true });
         const p = pedidoDaLinha((await inserir(c)).rows[0]);
+        if (adiantadoAntes) return registrarAdiantado(c, caixa, p, adiantadoAntes, por);
         return partesAntes
           ? registrarPagoAntesPartes(c, caixa, p, partesAntes, ajusteAntes, por)
           : registrarPagoAntes(c, caixa, p, pagamentoAntes, ajusteAntes, por);
@@ -1103,6 +1111,16 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
    (que só têm pagoAntes). O pagamento entra no caixa na hora, por registrar() (turno marcado: só no caixa novo),
    e o id do lançamento fica em pagamentoMov: o cancelamento estorna exatamente esse lançamento (cancelarPedido). */
 const jaPago = (p) => !!(p.pagoAntecipado || p.pagoAntes);
+/* ---------- Pago só uma parte antes (Miguel, 18/12) ----------
+   Ex.: o cliente paga R$ 80 no Pix antes e os R$ 20 que faltam na entrega (ao motoboy) ou na retirada, em qualquer forma.
+   O pedido guarda adiantado { valor, em, por, pagamentos, taxa } e pagamentoMov(s) (para o estorno, como o pago antes).
+   Enquanto ele está aberto, a cobrança (motoboy, retirada, Registrar pagamento) é só do que falta (aReceber).
+   Com parte paga, o pedido não recebe desconto, não é editado, não é mesclado e não vai para a Frente de caixa. */
+const valorAdiantado = (p) => (p.adiantado && !jaPago(p) && !['concluido', 'cancelado'].includes(p.status) ? Number(p.adiantado.valor) || 0 : 0);
+const aReceber = (p) => arred(aCobrar(p) - valorAdiantado(p));
+function semAdiantado(p, oQue) {
+  if (valorAdiantado(p) > 0) falhar(409, `O pedido #${p.num} já tem ${reaisTexto(valorAdiantado(p))} pagos antes. ${oQue}`);
+}
 /* Corrida (revisão da junção): a tela de cobrar estava aberta quando a loja registrou o pagamento. Se a entrega
    ou a retirada chega com forma ou valor recebido, o pedido já pago recusa, em vez de ignorar a cobrança em silêncio. */
 const JA_PAGO_NAO_COBRAR = 'Este pedido já foi pago. Não cobre o cliente de novo.';
@@ -1156,6 +1174,51 @@ async function registrarPagoAntesPartes(c, caixa, p, conferidas, ajusteValor, po
   return { ...p, ...mud };
 }
 
+/**
+ * Pago só uma parte antes (18/12), ou mais uma parte de um pedido que já tinha parte paga. Lança cada forma no caixa (como o
+ * pago antes; na entrega, a taxa vai nas primeiras partes até completar, contando o que já foi), soma ao adiantado e, se
+ * completou o valor a cobrar, o pedido passa a ser "já pago" (os mesmos campos do pago antes, com todas as partes).
+ */
+async function registrarAdiantado(c, caixa, p, conferidas, por) {
+  const ant = p.adiantado && !jaPago(p) ? p.adiantado : null;
+  const taxaPedido = p.modo === 'entrega' ? cent(Math.max(0, Number(p.taxa) || 0)) : 0;
+  let taxaFeita = Number(ant?.taxa) || 0;
+  const ajusteValor = ant ? null : ajusteDoPedido(p); // o desconto ou acréscimo do pedido vai no primeiro lançamento
+  const lancados = [];
+  for (const [i, x] of conferidas.entries()) {
+    const extra = {};
+    if (p.modo === 'entrega') {
+      const t = Math.min(cent(x.valor), Math.max(0, taxaPedido - taxaFeita));
+      taxaFeita += t;
+      extra.taxaParte = t / 100;
+    }
+    lancados.push(await registrar(c, caixa, { ...movimentoPago(p, x, i === 0 ? ajusteValor : null, por), ...extra }));
+  }
+  const todos = [...(ant?.pagamentos || []), ...lancados.map(pagamentoDoPedido)];
+  const movs = [...refsDoPago(p).filter(() => !!ant), ...lancados.map((m) => String(m.id))];
+  const valor = arred(todos.reduce((s2, x) => s2 + Number(x.valor), 0));
+  const agora = Date.now();
+  let mud;
+  if (Math.abs(valor - aCobrar(p)) < 0.005) {
+    /* Completou: vira "já pago" (o motoboy e a retirada não cobram mais nada) */
+    mud = { ...resumoDasPartes(todos), pagoEm: agora, pagoPor: por, pagoAntecipado: true, pagoAntes: { em: agora, por },
+      ...(ajusteDoPedido(p) ? { ajusteValor: ajusteDoPedido(p) } : {}), pagamentoMov: movs[0], pagamentoMovs: movs, adiantado: null, recebendo: null };
+  } else {
+    mud = { adiantado: { valor, em: ant?.em ?? agora, por: ant?.por ?? por, pagamentos: todos, taxa: taxaFeita, ...(ant ? { ultimoEm: agora, ultimoPor: por } : {}) },
+      pagamentoMov: movs[0], pagamentoMovs: movs, ...(ajusteValor ? { ajusteValor } : {}), recebendo: null };
+  }
+  await c.query('UPDATE pedidos SET dados = (dados || $2::jsonb) - \'recebendo\' WHERE num = $1', [p.num, mud]);
+  const { recebendo: _r, ...resto } = mud;
+  return { ...p, ...resto };
+}
+/** Depois de receber o que faltava (entrega ou retirada): o pedido mostra todas as partes, as de antes e as de agora */
+async function juntarComAdiantado(c, p, ant, lancados) {
+  const todos = [...(ant.pagamentos || []), ...lancados.map(pagamentoDoPedido)];
+  const mud = resumoDasPartes(todos);
+  await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+  return { ...p, ...mud };
+}
+
 /** Roda fn na transação de quem chama (c) ou numa nova (receber várias contas juntas: tudo ou nada, 07/12) */
 const emTx = (c, fn) => (c ? fn(c) : db.tx(fn));
 
@@ -1200,6 +1263,7 @@ async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, p
   if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
   return db.tx((c) => alterarPedido(c, num, async (p) => {
     exigirEmAberto(p, 'alterar o valor');
+    semAdiantado(p, 'Não é possível dar desconto ou acréscimo depois de receber uma parte.');
     if (p.pag === 'convenio') falhar(400, 'Pedidos de convênio não recebem desconto ou acréscimo nesta tela. Utilize a página Convênios no recebimento.');
     const antes = p.ajustePedido || null;
     const historico = [...(p.ajustePedidoHistorico || [])];
@@ -1237,18 +1301,32 @@ async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, p
  * Sem ele, vale o desconto ou acréscimo do pedido (botão "Pagamento").
  */
 /* pagamentos (18/12): [{ forma, valor, recebido, caixa }] em mais de uma forma (registrarPagoAntesPartes) */
-async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esperado, pagamentos: partes } = {}, por, perfil = '', usuario = null, { c: tx = null } = {}) {
+/* parcial (18/12): as partes podem somar menos que o valor a cobrar; o resto fica para a entrega ou a retirada (adiantado).
+   Pedido que já tem parte paga: cobra só o que falta (aReceber); completou, vira "já pago" (registrarAdiantado). */
+async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esperado, pagamentos: partes, parcial = false } = {}, por, perfil = '', usuario = null, { c: tx = null } = {}) {
   const variasFormas = Array.isArray(partes) && partes.length > 0;
   return emTx(tx, async (c) => {
     const caixa = await exigirCaixa(c); // caixa primeiro, depois o pedido (mesma ordem de sempre)
     let pagamento, ajusteValor;
     let conferidas = null;
+    let adiantar = null; // pago só uma parte (ou o resto de quem já tinha parte paga)
     const p = await alterarPedido(c, num, async (atual) => {
       exigirEmAberto(atual, 'registrar outro pagamento');
       if (atual.pag === 'convenio') falhar(400, 'Pedidos de convênio são pagos no fechamento do convênio, não no pedido.');
       /* Etapa 3: aviso "em recebimento" de outra pessoa e o total que a tela mostrava (Contas para receber) */
       conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
-      conferirEsperado(esperado, aCobrar(atual));
+      conferirEsperado(esperado, aReceber(atual));
+      const canal = atual.modo === 'entrega' ? 'entrega' : 'balcao';
+      if (parcial === true || valorAdiantado(atual) > 0) {
+        if (ajuste) falhar(400, 'Com pagamento em parte, não use "Cobrar outro valor". Dê o desconto no pedido antes de receber.');
+        if (parcial === true && !variasFormas) falhar(400, 'Informe as formas do pagamento.');
+        adiantar = variasFormas
+          ? await conferirPartes(partes, aReceber(atual), { c, canal, antecipado: true, parcial: parcial === true })
+          : [await conferirPagamento({ forma, valor: aReceber(atual), recebido, caixa: noCaixa }, { canal, antecipado: true, c })];
+        if (!atual.painel) for (const x of adiantar) if ((await formasPag.tipo(x.forma, { c })) === 'app') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
+        conferirTotal(esperado, aReceber(atual), { exigir: true });
+        return { recebendo: undefined };
+      }
       ajusteValor = conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual);
       if (variasFormas) {
         conferidas = await conferirPartes(partes, ajusteValor ? ajusteValor.cobrado : atual.total, { c, canal: atual.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true });
@@ -1263,6 +1341,7 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
       conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
       return { ...camposPago(pagamento, ajusteValor, por), recebendo: undefined };
     });
+    if (adiantar) return registrarAdiantado(c, caixa, p, adiantar, por);
     return conferidas ? registrarPagoAntesPartes(c, caixa, p, conferidas, ajusteValor, por) : registrarPagoAntes(c, caixa, p, pagamento, ajusteValor, por);
   });
 }
@@ -1294,6 +1373,7 @@ async function pedidoParaImpressao(num, { soDoQuadro = false } = {}) {
   if (p.ajusteValor) r.ajusteValor = { cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.pagoAntes) r.pagoAntes = { em: p.pagoAntes.em ?? null };
   if (p.convenio) r.convenio = { empresa: p.convenio.empresa || '' };
+  if (valorAdiantado(p) > 0) r.adiantado = { valor: p.adiantado.valor, pagamentos: (p.adiantado.pagamentos || []).map((x) => ({ forma: x.forma, valor: x.valor })) }; // 18/12
   if (Array.isArray(p.pagamentos)) r.pagamentos = p.pagamentos.map((x) => ({ forma: x.forma, valor: x.valor, ...(x.recebido != null ? { recebido: x.recebido, troco: x.troco ?? 0 } : {}) }));
   return r;
 }
@@ -1320,6 +1400,7 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
     let pagamento = null;
     let conferidas = null; // várias formas
     let ajusteValor = null;
+    let ant = null; // parte paga antes (18/12): na retirada, cobra só o que falta
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.status !== de) falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
       if (atual.status === 'novo') {
@@ -1342,32 +1423,38 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
         }
         /* Etapa 3: aviso "em recebimento" de outra pessoa e o total que a tela mostrava (Contas para receber) */
         conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
-        conferirEsperado(esperado, atual.pag === 'convenio' ? atual.total : aCobrar(atual));
+        conferirEsperado(esperado, atual.pag === 'convenio' ? atual.total : aReceber(atual));
         if (variasFormas && atual.pag === 'convenio') falhar(400, 'Pedidos de convênio não são pagos na retirada.');
+        if (valorAdiantado(atual) > 0) {
+          if (ajuste) falhar(400, 'Este pedido já tem parte paga antes: receba só o que falta, sem "Cobrar outro valor".');
+          ant = atual.adiantado;
+        }
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
-        ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
-        const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+        ajusteValor = atual.pag === 'convenio' || ant ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
+        const cobrar = ant ? aReceber(atual) : ajusteValor ? ajusteValor.cobrado : atual.total;
         /* Várias formas (Etapa 3): as partes somam o valor a cobrar, em centavos; os campos do pedido vêm depois de lançar */
         if (variasFormas) {
           conferidas = await conferirPartes(partes, cobrar, { c });
-          conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: true }); // revisão: o total mostrado é obrigatório
+          conferirTotal(esperado, aReceber(atual), { ajuste, exigir: true }); // revisão: o total mostrado é obrigatório
           return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
         }
         pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'balcao', c });
         /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (convênio não cobra na hora) */
-        if (atual.pag !== 'convenio') conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
+        if (atual.pag !== 'convenio') conferirTotal(esperado, aReceber(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
         return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
       }
       falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
     });
     const refRetirada = `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`;
     if (pagamento) {
-      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      const m = await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      if (ant) return juntarComAdiantado(c, p, ant, [m]); // 18/12: as partes de antes e a de agora
     }
     if (conferidas) {
       /* Um pagamento por forma (o desconto ou acréscimo só no primeiro, como na mesa); o pedido guarda as partes */
       const lancados = [];
       for (const [i, x] of conferidas.entries()) lancados.push(await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...x, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por }));
+      if (ant) return juntarComAdiantado(c, p, ant, lancados);
       const mud = resumoDasPartes(lancados);
       await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
       return { ...p, ...mud };
@@ -1406,6 +1493,7 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       if (atual.status !== 'novo') falhar(409, `O pedido #${atual.num} já foi iniciado e não pode mais ser editado. A tela será atualizada.`);
       /* Já pago antes (02/12): o valor já entrou no caixa; mudar o total deixaria o caixa errado */
       if (jaPago(atual)) falhar(409, `O pedido #${atual.num} já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente.`);
+      semAdiantado(atual, 'Para mudar os itens, cancele o pedido (o que foi pago é estornado no caixa) e lance novamente.');
       /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
       const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
       /* Decisão do Lucas (07/12, "Mantém o preço do pedido"): o que já estava no pedido e não foi mexido fica com o preço
@@ -1483,6 +1571,7 @@ function motivoNaoMescla(p, usuario) {
   if (p.status === 'cancelado') return `O pedido #${p.num} foi cancelado.`;
   if (!(p.status in ORDEM_MESCLAR)) return `O pedido #${p.num} já foi finalizado.`;
   if (jaPago(p) || p.pagoCom) return `O pedido #${p.num} já foi pago. Pedidos pagos não podem ser mesclados.`;
+  if (valorAdiantado(p) > 0) return `O pedido #${p.num} já tem parte paga. Pedidos pagos não podem ser mesclados.`;
   if (p.ajustePedido) return `O pedido #${p.num} tem ${p.ajustePedido.tipo === 'acrescimo' ? 'acréscimo' : 'desconto'}. Remova pelo botão "Pagamento" antes de mesclar.`;
   const r = recebendoValido(p);
   if (r && r.quem !== quemE(usuario)) return `O pedido #${p.num} está sendo recebido no caixa por ${r.por}.`;
@@ -1753,7 +1842,7 @@ async function opcoesDevolucao(num, usuario) {
     const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
     if (!linha) falhar(404, `Pedido #${num} não encontrado.`);
     const p = pedidoDaLinha(linha);
-    if (!jaPago(p) || ['concluido', 'cancelado'].includes(p.status) || (await pagamentosNoTurnoAberto(c, caixa, p)).length) return { precisa: false };
+    if (!(jaPago(p) || valorAdiantado(p) > 0) || ['concluido', 'cancelado'].includes(p.status) || (await pagamentosNoTurnoAberto(c, caixa, p)).length) return { precisa: false };
     if (!caixa) return { precisa: true, semCaixa: true, mensagem: SEM_CAIXA_PARA_DEVOLVER };
     const { valor, forma, formas } = await pagoDoPedido(c, p);
     /* Pago em partes (18/12): um "Devolver de" para cada forma */
@@ -1869,7 +1958,7 @@ async function cancelarPedido(num, por, motivo, { caixa: devolverDe = null, caix
     const p = await alterarPedido(c, num, async (atual) => {
       if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
       let devolucao = null;
-      if (jaPago(atual)) {
+      if (jaPago(atual) || valorAdiantado(atual) > 0) { // 18/12: a parte paga antes também volta
         estornar = await pagamentosNoTurnoAberto(c, caixa, atual);
         if (estornar.some((m) => m.desfeita)) falhar(409, `O pagamento do pedido #${atual.num} já foi estornado no caixa.`);
         /* Não está no turno aberto: o caixa do pagamento já fechou (ou não há caixa aberto) → devolve hoje */
@@ -1884,7 +1973,7 @@ async function cancelarPedido(num, por, motivo, { caixa: devolverDe = null, caix
         status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status, ...(devolvido ? { estoque: devolvido } : {}),
         ...(estorno ? { estorno } : {}),
         /* Telas do Miguel: "devolva o valor ao cliente" e "o pagamento já saiu do caixa" */
-        ...(estorno ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm, por: atual.pagoPor }), devolver: true, saiuDoCaixa: true } } : {}),
+        ...(estorno ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm ?? atual.adiantado?.em, por: atual.pagoPor ?? atual.adiantado?.por }), devolver: true, saiuDoCaixa: true } } : {}),
       };
     });
     if (estornar.length) {
@@ -1934,6 +2023,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa, p
     let pagamento;
     let conferidas = null; // várias formas
     let ajusteValor = null;
+    let ant = null; // parte paga antes (18/12): o motoboy cobra só o que falta
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.modo !== 'entrega' || atual.status === 'concluido' || atual.status === 'cancelado') falhar(409, `O pedido #${atual.num} já foi finalizado.`);
       /* Só finaliza o que saiu para entrega, e o motoboy só finaliza a entrega dele.
@@ -1947,9 +2037,13 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa, p
         return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
       }
       if (variasFormas && atual.pag === 'convenio') falhar(400, 'Pedidos de convênio não são cobrados na entrega.');
+      if (valorAdiantado(atual) > 0) {
+        if (ajuste) falhar(400, 'Este pedido já tem parte paga na loja: cobre só o que falta, sem "Cobrar outro valor".');
+        ant = atual.adiantado;
+      }
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
-      ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
-      const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+      ajusteValor = atual.pag === 'convenio' || ant ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
+      const cobrar = ant ? aReceber(atual) : ajusteValor ? ajusteValor.cobrado : atual.total;
       if (variasFormas) {
         /* As partes somam o valor a cobrar (em centavos); os campos do pagamento no pedido vêm depois de lançar */
         conferidas = await conferirPartes(partes, cobrar, { c, canal: 'entrega' });
@@ -1965,17 +2059,24 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa, p
         ...(ajusteValor ? { ajusteValor } : {}),
       };
     });
-    if (pagamento) await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
+    /* Parte paga antes (18/12): a taxa de entrega que ainda não entrou no caixa (o resto dela vai no que o motoboy recebe) */
+    const taxaQueFalta = ant ? Math.max(0, cent(Math.max(0, Number(p.taxa) || 0)) - (Number(ant.taxa) || 0)) : null;
+    if (pagamento) {
+      const m = await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}),
+        ...(ant ? { taxaParte: Math.min(cent(pagamento.valor), taxaQueFalta) / 100 } : {}), por: p.motoboy });
+      if (ant) return juntarComAdiantado(c, p, ant, [m]);
+    }
     if (conferidas) {
       /* Um lançamento por forma (o desconto ou acréscimo só no primeiro, como na retirada e na mesa). A taxa de entrega vai
          nas primeiras partes até completar (taxaParte, em reais): somadas, as linhas "Taxa de entrega" dão a taxa do pedido. */
-      let taxaFalta = cent(Math.max(0, Number(p.taxa) || 0));
+      let taxaFalta = ant ? taxaQueFalta : cent(Math.max(0, Number(p.taxa) || 0));
       const lancados = [];
       for (const [i, x] of conferidas.entries()) {
         const taxaParte = Math.min(cent(x.valor), taxaFalta);
         taxaFalta -= taxaParte;
         lancados.push(await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...x, taxaParte: taxaParte / 100, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por: p.motoboy }));
       }
+      if (ant) return juntarComAdiantado(c, p, ant, lancados);
       const mud = resumoDasPartes(lancados);
       await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
       return { ...p, ...mud };
@@ -2688,6 +2789,7 @@ async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuar
     const p = await alterarPedido(c, pedido, async (atual) => {
       if (atual.modo !== 'local') falhar(409, `O pedido #${atual.num} é uma entrega: o pagamento fica com o motoboy.`);
       exigirEmAberto(atual, 'receber de novo');
+      semAdiantado(atual, 'Receba o que falta em Pedidos (Cliente retirou).'); // 18/12: fora da Frente de caixa
       total = atual.pag === 'convenio' ? Number(atual.total) : aCobrar(atual);
       return { recebendo: tomar(atual, `O pedido #${atual.num} está sendo recebido`) };
     });
@@ -3057,6 +3159,7 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
         const p = pedidoDaLinha(linha);
         if (p.modo !== 'local') falhar(409, `O pedido #${p.num} é uma entrega: o pagamento fica com o motoboy.`);
         exigirEmAberto(p, 'receber de novo');
+        semAdiantado(p, 'Receba o que falta em Pedidos (Cliente retirou).'); // 18/12: fora da Frente de caixa
         if (p.pag === 'convenio') falhar(409, `O pedido #${p.num} é de convênio: receba-o sozinho.`);
         conferirRecebendo(p, usuario, `O pedido #${p.num} está sendo recebido`);
         Object.assign(x, { valor: aCobrar(p), desde: Number(p.criadoEm) || 0, status: p.status, rotulo: `Pedido #${p.num}`, oQue: `o pedido #${p.num}` });
@@ -3186,7 +3289,8 @@ function resumoDasPartes(partes) {
  * Convênio: só como forma única (a conta vai para o cliente conveniado). Devolve as partes conferidas.
  */
 /* canal (receber juntas, 07/12): 'frente' (padrão); um conjunto só de mesas confere pelo canal da mesa */
-async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null, canal = 'frente', antecipado = false } = {}) {
+/* parcial (18/12, pago só uma parte antes): as partes podem somar MENOS que a conta (o resto fica para depois), nunca mais */
+async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null, canal = 'frente', antecipado = false, parcial = false } = {}) {
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
   /* Lote 3b (revisão do lote 2): as formas que não são convênio são conferidas por conferirPagamento (canal balcão), que dá
@@ -3199,7 +3303,9 @@ async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null
   const conferidas = [];
   for (const x of partes) conferidas.push(await conferirPagamento(x, { canal, antecipado, c })); // antecipado: pago antes (18/12)
   const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
-  if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
+  if (parcial) {
+    if (soma > cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
+  } else if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
   return conferidas;
 }
 
@@ -4206,7 +4312,7 @@ module.exports = {
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
-  criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
+  criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, aReceber, valorAdiantado, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, dividirItemComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, bloquearCliente, desbloquearCliente, excluirCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };

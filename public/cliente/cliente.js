@@ -1709,7 +1709,7 @@ function telaEntrega(pedido) {
   const passo = etapaDoStatus[pedido.status];
   const atual = etapas[passo];
   const forma = Fomito.formaPag(pedido.pag);
-  const pagamento = pedido.pagoAntes ? textoPagoAntes(pedido, "entrega") : `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - aPagar(pedido))})` : ", sem troco") : ""}.`;
+  const pagamento = pedido.pagoAntes ? textoPagoAntes(pedido, "entrega") : textoParte(pedido, "entrega") || `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - aPagar(pedido))})` : ", sem troco") : ""}.`;
   const sub = {
     novo: atual.sub,
     preparo: atual.sub,
@@ -1743,6 +1743,14 @@ function telaEntrega(pedido) {
     <div class="aviso ${pedido.pagoAntes ? "aviso--pago" : ""}">${icone(pedido.pagoAntes ? "check" : forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
 }
 
+/* Pago só uma parte antes (Miguel, 18/12): quanto já foi pago e quanto falta pagar na entrega ou na retirada */
+function textoParte(pedido, tipo) {
+  const parte = Fomito.pedidos.parteAberta?.(pedido);
+  if (!(parte > 0)) return "";
+  const forma = Fomito.formaPag(pedido.pag);
+  return `<b>Você já pagou ${moeda(parte)}</b> (${Fomito.esc(Fomito.pedidos.textoFormas(pedido))}). Falta pagar <b>${moeda(Fomito.pedidos.aReceber(pedido))}</b> ${tipo === "entrega" ? "na entrega" : "na retirada"}${forma && tipo === "entrega" ? ` (${forma.nome.toLowerCase().replace(/^pix$/, "Pix")})` : ""}.`;
+}
+
 /* Pago antes (ex.: pagou o Pix por telefone): o entregador ou a loja não cobram de novo */
 function textoPagoAntes(pedido, tipo) {
   const f = Fomito.formaPag(pedido.pagoCom);
@@ -1752,7 +1760,7 @@ function textoPagoAntes(pedido, tipo) {
 }
 
 /* Desconto dado pela loja (no pedido ou na hora de pagar): o cliente vê o valor do pedido, o desconto e quanto paga */
-const aPagar = (p) => Fomito.pedidos.valorPago(p); // "outro valor" do pagamento, senão o valor com o desconto do pedido
+const aPagar = (p) => (Fomito.pedidos.temParte?.(p) ? Fomito.pedidos.aCobrar(p) : Fomito.pedidos.valorPago(p)); // "outro valor" do pagamento, senão o valor com o desconto do pedido (pago só uma parte: o total)
 function linhaDesconto(p) {
   const dif = p.ajusteValor ? p.ajusteValor.diferenca : Fomito.pedidos.difAjuste(p);
   if (!dif) return "";
@@ -1795,7 +1803,7 @@ function telaRetirada(pedido) {
       ${linhaDesconto(pedido)}<div class="entre resumo__total"><span class="forte">${aPagar(pedido) !== pedido.total ? "Total a pagar" : "Total"}</span><span class="preco">${moeda(aPagar(pedido))}</span></div>
     </div>
     <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
-    ${pedido.pagoAntes ? `<div class="aviso aviso--pago">${icone("check", "ic--sm")}<span>${textoPagoAntes(pedido, "retirada")}</span></div>` : forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
+    ${pedido.pagoAntes ? `<div class="aviso aviso--pago">${icone("check", "ic--sm")}<span>${textoPagoAntes(pedido, "retirada")}</span></div>` : textoParte(pedido, "retirada") ? `<div class="aviso">${icone("dinheiro", "ic--sm")}<span>${textoParte(pedido, "retirada")}</span></div>` : forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
 }
 
 /* Retirada pronta (Miguel, 10/12): destaque verde no acompanhamento, com onde retirar e o que dizer ao chegar */
