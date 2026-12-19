@@ -63,6 +63,26 @@ const mov = require('./caixa/movimentos');
 const permissoes = require('./permissoes');
 const { dia: diaCalendario } = require('./caixa/dinheiro');
 
+/* Banco da Produção pausado por limite de dados (19/12): cada tela aberta (painel, TV, garçons, motoboys) pedia ao banco
+   os mesmos pedidos e comandas do dia a cada atualização. Agora a resposta do banco fica guardada e vale para todas as
+   telas até alguma coisa ser gravada no banco (src/db.js, gravacoes; e o aviso em tempo real, src/avisos.js) ou passar AINDA_VALE.
+   Cada tela recebe uma cópia, para nenhuma mexer no que a outra vai ler. */
+const avisos = require('./avisos');
+const AINDA_VALE = 10000;
+const guardados = new Map();
+async function lembrar(chave, buscar) {
+  const versao = `${avisos.versao()}|${db.gravacoes()}`;
+  const agora = Date.now();
+  let g = guardados.get(chave);
+  if (!g || g.versao !== versao || agora - g.em >= AINDA_VALE) {
+    g = { versao, em: agora, resposta: buscar() };
+    guardados.set(chave, g);
+    g.resposta.catch(() => { if (guardados.get(chave) === g) guardados.delete(chave); });
+  }
+  return structuredClone(await g.resposta);
+}
+const limparGuardados = () => guardados.clear();
+
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
    ou cancelados) desde o começo do dia. Vale a hora em que o pedido foi encerrado, não a hora em
    que foi feito: um pedido de ontem retirado hoje tem que aparecer em Concluídos (ajuste 76).
@@ -78,15 +98,18 @@ const ENTREGAS_DO_DIA = `status <> 'cancelado' AND ${PEDIDOS_DO_DIA}`;
 async function comecoDoTurno(linhaAberta) {
   const hoje = inicioDoDia();
   /* linhaAberta: o caixa aberto já lido por quem chamou (o /estado do painel), para não ir ao banco de novo */
-  const rows = linhaAberta !== undefined ? (linhaAberta ? [linhaAberta] : []) : (await db.query('SELECT dados FROM caixas WHERE aberto')).rows;
+  const rows = linhaAberta !== undefined ? (linhaAberta ? [linhaAberta] : []) : await caixaAberto();
   const abertoEm = Number(rows[0]?.dados?.abertoEm) || 0;
   return abertoEm && abertoEm < hoje.getTime() ? new Date(abertoEm) : hoje;
 }
 
+/* O caixa aberto (id e dados): o mesmo para todas as telas */
+const caixaAberto = () => lembrar('caixa-aberto', () => db.query('SELECT id, dados FROM caixas WHERE aberto').then((x) => x.rows));
+
 async function caixaResumido(nome) {
   /* Velocidade (07/12): as três consultas vão juntas ao banco */
-  const [{ rows }, receber, meus] = await Promise.all([
-    db.query('SELECT dados FROM caixas WHERE aberto'), ponte.caixasParaReceber(), ponte.caixasDaPessoa(nome),
+  const [rows, receber, meus] = await Promise.all([
+    caixaAberto(), ponte.caixasParaReceber(), ponte.caixasDaPessoa(nome),
   ]);
   const r = { aberto: rows[0] ? { abertoEm: rows[0].dados.abertoEm, fundo: 0, movimentos: [] } : null };
   /* Dia da loja de hoje, de um dia anterior (atrasado) ou fechado: as telas avisam e travam os botões */
@@ -98,9 +121,9 @@ async function caixaResumido(nome) {
 }
 
 async function comandasDoDia(usuario, desde = inicioDoDia()) {
-  const [{ rows: abertas }, { rows: fechadas }] = await Promise.all([ // velocidade (07/12): juntas
-    db.query('SELECT * FROM comandas WHERE aberta ORDER BY mesa'),
-    db.query('SELECT * FROM comandas WHERE NOT aberta AND fechada_em >= $1 ORDER BY fechada_em DESC', [desde]),
+  const [abertas, fechadas] = await Promise.all([ // velocidade (07/12): juntas
+    lembrar('comandas-abertas', () => db.query('SELECT * FROM comandas WHERE aberta ORDER BY mesa').then((x) => x.rows)),
+    lembrar(`comandas-fechadas|${new Date(desde).getTime()}`, () => db.query('SELECT * FROM comandas WHERE NOT aberta AND fechada_em >= $1 ORDER BY fechada_em DESC', [desde]).then((x) => x.rows)),
   ]);
   const tela = (l) => ({ ...comandaDaEquipe(l, usuario), fechadaEm: l.dados.fechadaEm || new Date(l.fechada_em).getTime() });
   /* Canceladas (mesa liberada sem conta) vêm à parte: não são venda, mas aparecem em Concluídos com o motivo */
@@ -136,16 +159,32 @@ async function calcularClientes() {
   const DIA = 86400000;
   const agora = Date.now();
   const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato, bloqueio FROM clientes ORDER BY nome LIMIT 5000');
-  const { rows: peds } = await db.query(
-    `SELECT telefone, total, criado_em, dados->'itens' AS itens, dados->'ajusteValor' AS ajuste, dados->'ajustePedido' AS "ajustePedido" FROM pedidos
-      WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`);
+  /* Banco da Produção pausado por limite de dados (19/12): antes vinham os itens de TODOS os pedidos a cada minuto
+     (o que mais pesava no limite mensal do banco). Agora só o valor e a data de cada pedido, e os produtos já somados
+     pelo banco (uma linha por cliente e produto). */
+  const [{ rows: peds }, { rows: somaItens }] = await Promise.all([
+    db.query(
+      `SELECT telefone, total, criado_em, dados->'ajusteValor'->'cobrado' AS cobrado, dados->'ajustePedido' AS "ajustePedido" FROM pedidos
+        WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`),
+    db.query(
+      `SELECT p.telefone, COALESCE(NULLIF(i.item->>5, ''), i.item->>0) AS nome,
+              sum(CASE WHEN COALESCE(i.item->>1, '') !~ '^[0-9]+(\\.[0-9]+)?$' THEN 1 WHEN (i.item->>1)::numeric = 0 THEN 1 ELSE (i.item->>1)::numeric END) AS qtd,
+              min(p.criado_em) AS primeira, min(i.ordem) AS ordem
+         FROM pedidos p, jsonb_array_elements(CASE WHEN jsonb_typeof(p.dados->'itens') = 'array' THEN p.dados->'itens' ELSE '[]'::jsonb END) WITH ORDINALITY AS i(item, ordem)
+        WHERE p.telefone IS NOT NULL AND p.status <> 'cancelado'
+        GROUP BY 1, 2`),
+  ]);
   const porTel = {};
   for (const p of peds) (porTel[p.telefone] ||= []).push(p);
+  /* Produtos de cada cliente: na mesma ordem em que apareceram (o empate fica com o que ele pediu primeiro) */
+  const produtosDe = {};
+  somaItens.sort((a, b) => new Date(a.primeira) - new Date(b.primeira) || Number(a.ordem) - Number(b.ordem));
+  for (const x of somaItens) if (x.nome != null) (produtosDe[x.telefone] ||= []).push(x);
   return clientes.map((c) => {
     const lista = porTel[c.telefone] || [];
     /* Dinheiro final (07/12): o gasto é o que foi cobrado (o outro valor do pagamento, senão o total com o desconto ou
        acréscimo do pedido), não o total bruto. Igual ao valor pago das telas (Fomito.pedidos.valorPago). */
-    const gasto = arred(lista.reduce((s, p) => s + Number(p.ajuste?.cobrado ?? aCobrar(p)), 0));
+    const gasto = arred(lista.reduce((s, p) => s + Number(p.cobrado ?? aCobrar(p)), 0));
     const datas = lista.map((p) => new Date(p.criado_em).getTime());
     const primeiro = datas[0] || null;
     const ultimoTs = datas[datas.length - 1] || null;
@@ -153,9 +192,8 @@ async function calcularClientes() {
     const intervalo = datas.length > 1 ? Math.round((ultimoTs - primeiro) / DIA / (datas.length - 1)) : null;
     const ultimos60 = datas.filter((t) => agora - t <= 60 * DIA).length;
     /* Produtos que ele mais pede */
-    const contagem = {};
-    for (const p of lista) for (const i of p.itens || []) contagem[i[5] || i[0]] = (contagem[i[5] || i[0]] || 0) + Number(i[1] || 1);
-    const favoritos = Object.entries(contagem).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([nome, qtd]) => ({ nome, qtd }));
+    const favoritos = (produtosDe[c.telefone] || []).map((x) => ({ nome: x.nome, qtd: Number(x.qtd) }))
+      .sort((a, b) => b.qtd - a.qtd).slice(0, 3);
     const segmento = !lista.length ? 'sem'
       : diasSem >= diasSumido ? 'sumido'
       : primeiro && agora - primeiro <= 30 * DIA && lista.length <= 2 ? 'novo'
@@ -303,8 +341,8 @@ async function estado(req, res) {
   }
 
   if (u.perfil === 'motoboy') {
-    const [{ rows }, caixa] = await Promise.all([
-      comecoDoTurno().then((desde) => db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [desde])),
+    const [rows, caixa] = await Promise.all([
+      comecoDoTurno().then((desde) => lembrar(`entregas|${desde.getTime()}`, () => db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [desde]).then((x) => x.rows))),
       caixaResumido(u.nome),
     ]);
     r.pedidos = rows.map(pedidoParaTela).map((p) => semCaixaDoEstorno(p, new Set())); // motoboy: nenhum caixa da loja
@@ -323,7 +361,7 @@ async function estado(req, res) {
   /* Velocidade (07/12): antes eram umas 15 consultas, uma depois da outra (cada ida ao Neon custa dezenas de
      milissegundos, e o painel pede o /estado a cada 3 segundos e depois de cada ação). Agora: o caixa aberto primeiro
      (o começo do turno depende dele) e todo o resto junto. O que cada parte manda para a tela não mudou. */
-  const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  const aberto = await caixaAberto();
   const t = aberto[0] || null;
   const desde = await comecoDoTurno(t);
   const vazio = (valor) => Promise.resolve(valor);
@@ -335,7 +373,7 @@ async function estado(req, res) {
   const [pedidos, vistos, comandas, listaDoTurno, novo, receber, clientes, usuarios, mesas, itensEstoque] = await Promise.all([
     /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
        O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
-    verPedidos ? db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]).then((x) => x.rows) : vazio(null),
+    verPedidos ? lembrar(`pedidos-do-dia|${desde.getTime()}`, () => db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]).then((x) => x.rows)) : vazio(null),
     /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
     verPedidos && !todos ? db.query('SELECT id FROM caixa_contas WHERE atendente').then((x) => new Set(x.rows.map((k) => Number(k.id)))) : vazio(null),
     ve('tela.comandas', 'tela.frente') ? comandasDoDia(u, desde) : vazio({ abertas: [], fechadas: [], canceladas: [] }),
@@ -394,4 +432,4 @@ const limparCacheClientes = () => { cacheClientes.em = 0; };
 /** Quando a lista de clientes do painel foi refeita pela última vez (0: ainda não, ou já marcada para refazer) */
 const recargaClientesEm = () => cacheClientes.em;
 /* PEDIDOS_DO_DIA e comecoDoTurno: também a notinha de quem não vê valores (servicos.pedidoParaImpressao, só os pedidos do quadro) */
-module.exports = { limparCacheClientes, recargaClientesEm, estado, PEDIDOS_DO_DIA, comecoDoTurno };
+module.exports = { limparCacheClientes, limparGuardados, recargaClientesEm, estado, PEDIDOS_DO_DIA, comecoDoTurno };
