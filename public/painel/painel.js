@@ -1136,7 +1136,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       const mostrarP = erroP && (r.recebido !== "" || ep.valor !== "" || !caixaAberto() || (/caixa/i.test(erroP) && !!r.forma));
       return `${mostrarP ? `<p class="form-erro">${erroP}</p>` : ""}
         <button class="btn btn--primario btn--bloco" data-confirmar ${erroP ? "disabled" : ""}>${icone(EP.fecha(ep, r) ? "check" : "mais", "ic--sm")} ${EP.rotulo(ep, r, botao)}</button>
-        ${podeDeixarResto() ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Pagar o resto depois</span><small>${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</small></span></button>` : ""}`;
+        ${podeDeixarResto() ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Deixar o resto para depois</span><small>${moeda(restoQueFica())} fica para ${Fomito.esc(restoDepois)}</small></span></button>` : ""}`;
     }
     const erro = problema();
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) && !!r.forma || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
@@ -1188,8 +1188,8 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   /* Etapa "Como vai pagar": os botões grandes */
   const corpoComo = () => ET.escolhas([
     { id: "uma", icone: "check", titulo: "Uma forma só", texto: formaInicial && formaInicial !== "convenio" ? `Ex.: tudo no ${Fomito.nomeForma(formaInicial)}` : "Tudo no Pix, no cartão ou em dinheiro" },
-    { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
-    ...(restoDepois && !AV.mudou(aj, total) ? [{ id: "parte", icone: "relogio", titulo: "Uma parte agora, o resto depois", texto: `Ex.: metade no Pix agora e o resto ${restoDepois === "a entrega" ? "na entrega" : "na retirada"}, em qualquer forma` }] : []),
+    /* Miguel (21/12): sem o 3º botão "Uma parte agora": em Mais de uma forma, depois da 1ª parte, "Deixar o resto para depois" */
+    { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: restoDepois && !AV.mudou(aj, total) ? `Ex.: R$ 17,00 no Pix e o resto em dinheiro, agora ou ${restoDepois === "a entrega" ? "na entrega" : "na retirada"}` : "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
   ]);
   /* Muda de etapa. Voltar para Valor ou Como vai pagar desfaz o que foi digitado no pagamento. */
   const irPara = (id) => {
