@@ -89,7 +89,7 @@ function renderMesas() {
         <span class="mesa__rodape">
           ${m.status === "livre"
             ? `<span class="pequeno fraco">Disponível</span>`
-            : `<span class="mesa__meta"><span>${icone("pessoas")}${m.pessoas}</span><span>${icone("relogio")}${m.desde} min</span>${m.naCozinha ? `<span class="mesa__cozinha">${icone("chama")}${m.naCozinha}</span>` : ""}${m.paraServir ? `<span class="mesa__servir">${icone("sino")}Servir</span>` : ""}</span><span class="mesa__valor">${moeda(totalMesa(m))}</span>`}
+            : `<span class="mesa__meta"><span>${icone("pessoas")}${m.pessoas}</span><span>${icone("relogio")}${m.desde} min</span>${m.naCozinha ? `<span class="mesa__cozinha">${icone("chama")}${m.naCozinha}</span>` : ""}${m.paraServir ? `<span class="mesa__servir">${icone("sino")}Servir</span>` : ""}</span><span class="mesa__valor">${moeda(totalMesa(m) - comandas.jaPagoAntes(m.comanda))}</span>`}
         </span>
       </button>`)
     .join("");
@@ -759,7 +759,7 @@ function abrirFechamento(mesa, parte = null) {
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>
         ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : parte ? `Confirmar pagamento de ${esc(parte.pessoa || "esta pessoa")}` : "Confirmar pagamento e liberar mesa"}
       </button>
-      ${podeDepois ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Pagar o resto depois</span><small>${moeda(arred(restante() - digitadaP))} fica na mesa</small></span></button>` : ""}`;
+      ${podeDepois ? `<button type="button" class="btn btn--contorno btn--bloco btn--duas-linhas" data-resto-depois>${icone("relogio", "ic--sm")}<span class="btn__textos"><span>Deixar o resto para depois</span><small>${moeda(arred(restante() - digitadaP))} fica na mesa</small></span></button>` : ""}`;
   }
   /* Deixar o resto para depois (18/12): só na conta da mesa inteira, sem desconto ou valor a mais, sem dividir */
   const podeRestoDepois = () => !parte && !AV.mudou(aj, totalFinal()) && conta.pessoas === 1 && !conta.pagamentos.some((p) => p.forma === "convenio") && conta.forma !== "convenio";
@@ -798,8 +798,8 @@ function abrirFechamento(mesa, parte = null) {
     const podeSeparar = !parte && !antes && comandas.qtdItens(mesa.comanda) >= 2;
     return `<span class="rotulo-campo">Como vão pagar?</span>${ET.escolhas([
       { id: "uma", icone: "check", titulo: "Uma forma só", texto: parte ? `${parte.pessoa || "A pessoa"} paga tudo numa forma` : antes ? "O resto todo numa forma" : "Uma pessoa paga tudo numa forma" },
-      { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
-      ...(podeRestoDepois() ? [{ id: "parte", icone: "relogio", titulo: "Uma parte agora, o resto depois", texto: "Ex.: metade no Pix agora e o resto depois, em qualquer forma. A mesa continua aberta." }] : []),
+      /* Miguel (21/12): sem o 3º botão "Uma parte agora": em Mais de uma forma, depois da 1ª parte, "Deixar o resto para depois" */
+      { id: "partes", icone: "moeda", titulo: "Mais de uma forma", texto: podeRestoDepois() ? "Ex.: R$ 17,00 no Pix e o resto em dinheiro, agora ou depois" : "Ex.: R$ 17,00 no Pix e o resto em dinheiro" },
       ...(parte || antes ? [] : [{ id: "dividir", icone: "pessoas", titulo: "Dividir igual entre pessoas", texto: "Ex.: 3 pessoas pagam o mesmo valor cada" }]),
       ...(podeSeparar ? [{ id: "separar", icone: "usuario", titulo: "Separar por pessoa", texto: "Cada pessoa paga só o que consumiu" }] : []),
     ])}`;
