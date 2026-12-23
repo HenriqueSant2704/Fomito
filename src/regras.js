@@ -41,8 +41,9 @@ const vaiParaCozinha = (p) => p?.cozinha !== false;
 const MAX_POR_ADICIONAL = 10;
 
 /* aceitarEsgotados: produtos que podem passar mesmo esgotados (ao editar um pedido, o que o cliente já tinha pedido)
+   aceitarTamanhos: o mesmo para um tamanho em falta (23/12): "id|nome com o tamanho" do que o pedido já tinha
    cliente: pedido do cliente (cardápio online ou QR da mesa), que recusa os itens "Somente na loja" (Etapa 3) */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [], cliente = false } = {}) {
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [], aceitarTamanhos = [], cliente = false } = {}) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
   if (cliente && soNaLoja(p)) falhar(409, `${p.nome} não está mais disponível no cardápio online. Remova o item da sacola para continuar.`);
@@ -59,8 +60,10 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
   const tamanhos = Array.isArray(p.tamanhos) ? p.tamanhos : [];
   let tamanho = null;
   if (tamanhos.length) {
-    tamanho = tamanhos.find((t) => t.id === String(tam ?? '')) || (tamanhos.length === 1 ? tamanhos[0] : null);
+    const disponiveis = tamanhos.filter((t) => !t.esgotado); // sobrou um só: é ele (igual ao Fomito.tamanhoDo)
+    tamanho = tamanhos.find((t) => t.id === String(tam ?? '')) || (tamanhos.length === 1 ? tamanhos[0] : disponiveis.length === 1 ? disponiveis[0] : null);
     if (!tamanho) falhar(400, `${p.nome}: escolha o tamanho.`);
+    if (tamanho.esgotado && !aceitarTamanhos.includes(`${p.id}|${p.nome} ${tamanho.nome}`)) falhar(409, `${p.nome} ${tamanho.nome} acabou de esgotar. Remova o item da sacola para continuar.`);
   }
   /* Promoção (07/12): ligada e com preço promocional (no tamanho, quando tem), o item custa o promocional. Os adicionais
      continuam com o preço normal. A tela não manda preço: o que vale é o cardápio de agora, e o item guarda o preço da hora. */

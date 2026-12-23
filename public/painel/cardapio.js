@@ -68,7 +68,7 @@ function abaProdutos() {
               <td class="suave" data-rotulo="Categoria">${nomeCategoria(p.cat)}</td>
               <td data-rotulo="${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}">${seloFicha(p)}</td>
               <td class="suave pequeno" data-rotulo="Adicionais">${Fomito.adicionaisDo(p).length || "-"}</td>
-              <td class="dir preco" data-rotulo="Preço">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
+              <td class="dir preco" data-rotulo="Preço">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.todosTamanhosDo(p).length} ${Fomito.todosTamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>${tamanhosEmFalta(p)}` : ""}</td>
               <td data-rotulo="Disponível"><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
               <td class="dir" data-rotulo="Ações"><button class="btn-icone" aria-label="Editar ${Fomito.esc(p.nome)}">${icone("editar", "ic--sm")}</button></td>
             </tr>`).join("") || `<tr><td colspan="${ordenar ? 8 : 7}" class="suave centro" style="padding:28px">Nenhum produto encontrado.</td></tr>`}
@@ -96,10 +96,38 @@ function atalhoDisponivelCategoria() {
     </div>`;
 }
 
+/* ---------- Tamanho em falta (23/12, pedido do Miguel) ----------
+   Cada tamanho tem o seu interruptor no cadastro do produto (tamanho.esgotado): desligado, só ele some do cardápio do
+   cliente, do garçom e do Lançar pedido, só naquele produto. Desligou todos: o produto inteiro fica indisponível.
+   Ligar de volta o produto (aqui, na lista ou na categoria) com todos desligados liga todos os tamanhos. */
+const tamanhosEmFalta = (p) => {
+  const nomes = Fomito.todosTamanhosDo(p).filter((t) => t.esgotado).map((t) => Fomito.esc(t.nome));
+  return nomes.length ? `<div class="pequeno tamanho-em-falta">Em falta: ${nomes.join(", ")}</div>` : "";
+};
+function mudarDisponivel(p, disponivel) {
+  p.esgotado = !disponivel;
+  if (disponivel && Fomito.semTamanhoDisponivel(p)) p.tamanhos.forEach((t) => { delete t.esgotado; });
+}
+/** Muda os tamanhos do produto aberto e acerta o "Disponível agora" quando o último em estoque acaba (ou o primeiro volta) */
+function mudarTamanhos(mudar) {
+  const p = cardapio.produto;
+  const antes = Fomito.semTamanhoDisponivel(p);
+  mudar(p);
+  const agora = Fomito.semTamanhoDisponivel(p);
+  if (antes !== agora) p.esgotado = agora;
+  redesenharTamanhos();
+}
+function redesenharTamanhos() {
+  $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
+  const disponivel = $('[data-campo-check="disponivel"]');
+  if (disponivel) disponivel.checked = !cardapio.produto.esgotado;
+  precoDosTamanhos();
+}
+
 /* Deixa disponíveis (true) ou indisponíveis (false, somem do cardápio do cliente) todos os produtos da categoria; devolve quantos são */
 function disponivelDaCategoria(produtos, cat, disponivel) {
   const lista = produtos.filter((p) => p.cat === cat);
-  lista.forEach((p) => { p.esgotado = !disponivel; });
+  lista.forEach((p) => mudarDisponivel(p, disponivel));
   return lista.length;
 }
 
@@ -589,14 +617,18 @@ function cartaoTamanhos() {
     </div>
     ${t.length ? `
       <div class="tamanhos-editor">
-        <div class="tamanhos-editor__linha tamanhos-editor__linha--titulo"><span>Tamanho</span><span>Preço</span><span></span></div>
+        <div class="tamanhos-editor__linha tamanhos-editor__linha--titulo"><span>Tamanho</span><span>Preço</span><span title="Desligue o tamanho que acabou. Ele some só deste produto e continua cadastrado aqui.">Disponível</span><span></span></div>
         ${t.map((x, i) => `
-          <div class="tamanhos-editor__linha" data-tamanho="${i}">
+          <div class="tamanhos-editor__linha ${x.esgotado ? "tamanhos-editor__linha--falta" : ""}" data-tamanho="${i}">
             <input class="input" data-tam-campo="nome" value="${String(x.nome || "").replace(/"/g, "&quot;")}" maxlength="40" placeholder="${["Ex.: 300 ml", "Ex.: 1 litro", "Ex.: lata 350 ml"][i % 3]}" aria-label="Nome do tamanho">
             <div class="campo-moeda"><span>R$</span><input class="input" data-tam-campo="preco" inputmode="decimal" value="${x.preco ? Number(x.preco).toFixed(2).replace(".", ",") : ""}" placeholder="0,00" aria-label="Preço do tamanho"></div>
+            <label class="interruptor" title="${x.esgotado ? "Em falta: o cliente não vê este tamanho" : "Desligue se este tamanho acabou"}"><input type="checkbox" data-tam-disponivel="${i}" ${x.esgotado ? "" : "checked"} aria-label="${estEsc(x.nome || `Tamanho ${i + 1}`)} disponível"><span></span></label>
             <button class="btn-icone btn-icone--sm" data-tirar-tamanho="${i}" aria-label="Remover tamanho" title="Remover">${icone("lixo", "ic--sm")}</button>
           </div>`).join("")}
       </div>
+      ${t.some((x) => x.esgotado) ? `<span class="pequeno tamanho-em-falta">${Fomito.semTamanhoDisponivel(p)
+        ? "Todos os tamanhos estão desligados: o produto inteiro some do cardápio do cliente."
+        : `Em falta: ${t.filter((x) => x.esgotado).map((x) => estEsc(x.nome || "tamanho sem nome")).join(", ")}. O cliente, o garçom e o Lançar pedido não veem ${t.filter((x) => x.esgotado).length === 1 ? "este tamanho" : "estes tamanhos"}; os outros continuam à venda.`} Toque em “Salvar alterações” para valer.</span>` : ""}
       <span class="pequeno suave">${t.length === 1
         ? "Com apenas um tamanho, ele é selecionado automaticamente e aparece no nome do item no pedido (ex.: “Suco de goiaba 300 ml”)."
         : "O cliente escolhe 1 tamanho (obrigatório) e paga o preço correspondente. No cardápio aparece “a partir de” com o menor preço, e o pedido chega à cozinha com o tamanho no nome (ex.: “Suco de laranja 1 litro”)."}</span>`
@@ -838,7 +870,7 @@ function previaProduto() {
       <strong>${p.nome || "Nome do produto"}</strong>
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
       <div class="linha gap-6 quebra">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
-      ${(p.tamanhos || []).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${p.tamanhos.filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
+      ${Fomito.tamanhosDo(p).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${Fomito.tamanhosDo(p).filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
       <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoDePor({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : Fomito.precoDePor({ ...p, preco: Number(p.preco) || 0 })}${Fomito.etiquetaPromocao(p)}</span>
     </div>`;
 }
@@ -857,6 +889,7 @@ async function salvarProduto() {
   const nomesTam = p.tamanhos.map((t) => t.nome.toLowerCase());
   if (new Set(nomesTam).size !== nomesTam.length) return toast("Há dois tamanhos com o mesmo nome. Altere um deles.", "info");
   if (p.tamanhos.length) p.preco = Math.min(...p.tamanhos.map((t) => t.preco));
+  if (Fomito.semTamanhoDisponivel(p)) p.esgotado = true; // como o servidor (loja.js)
   if (!(p.preco > 0)) return toast("Informe o preço do produto", "info");
   /* Promoção (07/12): ligada, confere como o servidor; desligada, o preço promocional não é guardado */
   if (p.promo) {
@@ -911,15 +944,11 @@ document.addEventListener("click", async (e) => {
     const usados = new Set(p.tamanhos.map((t) => t.id));
     let n = p.tamanhos.length + 1;
     while (usados.has(`t${n}`)) n++;
-    p.tamanhos.push({ id: `t${n}`, nome: "", preco: 0 });
-    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
-    precoDosTamanhos();
+    mudarTamanhos(() => p.tamanhos.push({ id: `t${n}`, nome: "", preco: 0 }));
     return $(`[data-tamanho="${p.tamanhos.length - 1}"] [data-tam-campo="nome"]`)?.focus();
   }
   if (alvo("[data-tirar-tamanho]")) {
-    cardapio.produto.tamanhos.splice(Number(alvo("[data-tirar-tamanho]").dataset.tirarTamanho), 1);
-    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
-    return precoDosTamanhos();
+    return mudarTamanhos((p) => p.tamanhos.splice(Number(alvo("[data-tirar-tamanho]").dataset.tirarTamanho), 1));
   }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
   /* "Disponível" da categoria inteira (Deixar todos disponíveis / indisponíveis). Fica no CLIQUE: o ouvinte de
@@ -1123,9 +1152,17 @@ document.addEventListener("change", async (e) => {
   }
   if (t.dataset.disponivel) {
     const p = Fomito.produto(Number(t.dataset.disponivel));
-    p.esgotado = !t.checked;
+    const voltamTamanhos = t.checked && Fomito.semTamanhoDisponivel(p);
+    mudarDisponivel(p, t.checked);
     await Fomito.salvarCardapio();
+    if (voltamTamanhos) renderCardapio(); // o "Em falta" da linha sai
     return toast(t.checked ? `${p.nome} disponível novamente no cardápio` :`${p.nome} indisponível (some do cardápio do cliente)`, t.checked ? "check" : "info");
+  }
+  /* Tamanho em falta: liga e desliga só aquele tamanho deste produto */
+  if (t.dataset.tamDisponivel != null && cardapio.produto) {
+    const i = Number(t.dataset.tamDisponivel);
+    mudarTamanhos((p) => { if (t.checked) delete p.tamanhos[i].esgotado; else p.tamanhos[i].esgotado = true; });
+    return $(`[data-tam-disponivel="${i}"]`)?.focus();
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
   /* Promoção (07/12): ligou, aparece o preço promocional (e o foco vai para ele); desligou, o campo some */
@@ -1181,7 +1218,7 @@ document.addEventListener("change", async (e) => {
   }
   if (t.dataset.campoCheck) {
     const chave = t.dataset.campoCheck;
-    if (chave === "disponivel") cardapio.produto.esgotado = !t.checked;
+    if (chave === "disponivel") { mudarDisponivel(cardapio.produto, t.checked); redesenharTamanhos(); }
     else cardapio.produto[chave] = t.checked;
   }
   /* Fotos enviadas pelo dono: diminuídas aqui; o servidor guarda quando salvar */

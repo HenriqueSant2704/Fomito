@@ -126,17 +126,17 @@ function frOpcoesCardapio() {
     const motivo = p.esgotado ? "Esgotado"
       : p.cozinha !== false ? "Lance pelo pedido para ir à cozinha"
       : p.escolha?.cat ? "Tem item incluso para escolher. Lance pelo pedido" : ""; // como o servidor: a escolha existe mesmo com as opções esgotadas
-    const tams = Fomito.tamanhosDo(p);
+    const tams = Fomito.todosTamanhosDo(p); // o tamanho em falta (23/12) aparece desativado, como o produto esgotado
     /* Promoção (07/12): o preço que vale agora (o promocional, quando tem); "promo" na busca acha os itens em promoção */
-    const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), preco: Fomito.precoDoTamanho(p, t), promo: Fomito.promocao?.precoPromo(p, t) != null })) : [{ tam: null, nome: p.nome, preco: Fomito.precoBase(p, null), promo: Fomito.emPromocao(p) }];
-    return lista.map((o) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo, chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}${o.promo ? " promocao promocoes" : ""}`) }));
+    const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), emFalta: t.esgotado, preco: Fomito.precoDoTamanho(p, t), promo: Fomito.promocao?.precoPromo(p, t) != null })) : [{ tam: null, nome: p.nome, preco: Fomito.precoBase(p, null), promo: Fomito.emPromocao(p) }];
+    return lista.map(({ emFalta, ...o }) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo: motivo || (emFalta ? "Esgotado" : ""), chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}${o.promo ? " promocao promocoes" : ""}`) }));
   });
 }
 /** Motivo de um item não poder ser vendido direto agora (o cardápio pode mudar com a venda aberta) */
-function frMotivoItem(id) {
+function frMotivoItem(id, tam = null) {
   const p = dados.produtos.find((x) => x.id === Number(id));
   if (!p) return "Item fora do cardápio";
-  if (p.esgotado) return "Esgotado";
+  if (p.esgotado || Fomito.tamanhoDo(p, tam)?.esgotado) return "Esgotado";
   if (p.cozinha !== false) return "Lance pelo pedido para ir à cozinha";
   if (p.escolha?.cat) return "Tem item incluso para escolher. Lance pelo pedido";
   return "";
@@ -283,7 +283,7 @@ function frListaVenda() {
         <tbody>${v.linhas.map((l, i) => {
           const p = Fomito.produto(l.id);
           const nome = Fomito.nomeComTamanho(p, l.tam) || l.nome;
-          const motivo = frMotivoItem(l.id);
+          const motivo = frMotivoItem(l.id, l.tam);
           const preco = frPrecoLinha(l);
           return `
           <tr>
@@ -310,7 +310,7 @@ function frPintarVenda() {
   frPintarTotais("venda");
   frente.assinaturaVenda = frAssinaturaVenda();
 }
-const frAssinaturaVenda = () => JSON.stringify(frente.venda.linhas.map((l) => [l.id, l.tam, l.qtd, frPrecoLinha(l), frMotivoItem(l.id)]));
+const frAssinaturaVenda = () => JSON.stringify(frente.venda.linhas.map((l) => [l.id, l.tam, l.qtd, frPrecoLinha(l), frMotivoItem(l.id, l.tam)]));
 
 function frAdicionarNaVenda(o) {
   if (frVendaTravada()) return;
@@ -414,7 +414,7 @@ function frTotais(ctx) {
   const venda = ctx === "venda";
   const alvo = venda ? null : frAlvoConta();
   const vazio = venda ? !frente.venda.linhas.length : !alvo;
-  const bloqueado = venda ? frente.venda.linhas.some((l) => frMotivoItem(l.id)) : frente.conta?.estado !== "minha";
+  const bloqueado = venda ? frente.venda.linhas.some((l) => frMotivoItem(l.id, l.tam)) : frente.conta?.estado !== "minha";
   /* Lote 9c (revisão): conta da mesa com o serviço ligado → consumo e serviço em linhas à parte; com a conta reservada,
      dá para retirar ou incluir o serviço antes de receber (o mesmo botão do painel, Mesas) */
   const sv = alvo?.tipo === "mesa" ? Fomito.comandas.servico(alvo.c) : null;
