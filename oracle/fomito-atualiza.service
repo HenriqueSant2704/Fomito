@@ -1,0 +1,14 @@
+[Unit]
+Description=Atualiza os sistemas do Fomito quando o GitHub muda
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fomito-atualiza
+TimeoutStartSec=30min
+Nice=5
+# 1 = alguma versao nao entrou (ja dito no registro)
+SuccessExitStatus=1
+# roda a cada minuto: no registro fica so o que ele diz, sem o "Starting/Finished" de cada vez
+SyslogLevel=notice
+LogLevelMax=notice
