@@ -1499,9 +1499,10 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       semAdiantado(atual, 'Para mudar os itens, cancele o pedido (o que foi pago é estornado no caixa) e lance novamente.');
       /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
       const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
+      const tamanhosQueTinha = (atual.itens || []).map((i) => `${Number(i[0])}|${i[5]}`); // o nome do item leva o tamanho
       /* Decisão do Lucas (07/12, "Mantém o preço do pedido"): o que já estava no pedido e não foi mexido fica com o preço
          com que foi pedido (o gravado, nunca o da tela); só o item novo ou alterado entra com o preço de agora */
-      const itens = manterPrecosDoPedido(atual.itens, montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha }));
+      const itens = manterPrecosDoPedido(atual.itens, montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha, aceitarTamanhos: tamanhosQueTinha }));
       const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
       const total = arred(somaItens(itens) + taxa);
       const mudancas = { itens: itens.map(itemDoPedido) };

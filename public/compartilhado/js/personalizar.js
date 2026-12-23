@@ -75,7 +75,9 @@ window.Fomito = window.Fomito || {};
     const podeTirar = (p.ingredientes || []).filter((i) => !fixos.includes(i));
     const opcoes = Fomito.adicionaisDo(p);
     const inclusos = Fomito.opcoesEscolha(p);
-    const tamanhos = Fomito.tamanhosDo(p);
+    /* Tamanho em falta (23/12) não aparece, a não ser o que a linha já tinha (ex.: Editar pedido) */
+    const disponiveis = Fomito.tamanhosDo(p);
+    const tamanhos = Fomito.todosTamanhosDo(p).filter((t) => disponiveis.includes(t) || t.id === String(atual?.tam ?? ""));
     /* Adicional que o dono tirou do produto depois, mas já estava na linha: continua aparecendo marcado */
     const extrasAntigos = Fomito.todosAdicionaisDo(p).filter((a) => (atual?.extras || []).includes(a.id) && !opcoes.some((o) => o.id === a.id));
     const semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(atual?.obs || "", podeTirar) : [];
@@ -115,7 +117,7 @@ window.Fomito = window.Fomito || {};
             <span class="rotulo">Tamanho ${tamanhos.length > 1 ? `<span class="personalizar__obrigatorio">obrigatório</span>` : ""}</span>
             <div class="personalizar__tamanhos">
               ${tamanhos.map((t) => `
-                <label class="adicional-p"><input type="radio" name="p-tamanho" value="${esc(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${esc(Fomito.nomeTamanho(t))}</span><span class="suave num">${Fomito.moeda(Fomito.precoDoTamanho(p, t))}</span></label>`).join("")}
+                <label class="adicional-p"><input type="radio" name="p-tamanho" value="${esc(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${esc(Fomito.nomeTamanho(t))}${t.esgotado ? ` <span class="tag tag--cinza">Em falta</span>` : ""}</span><span class="suave num">${Fomito.moeda(Fomito.precoDoTamanho(p, t))}</span></label>`).join("")}
             </div>
           </div>` : ""}
 
