@@ -153,7 +153,7 @@ async function prepararPermissoes() {
   }
 }
 
-// Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização no Render já ajusta o Neon sozinha.
+// Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização, no Render ou no Oracle, já ajusta o banco sozinha.
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
