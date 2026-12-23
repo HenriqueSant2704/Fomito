@@ -661,7 +661,8 @@ async function salvarFuncionamento(corpo = {}) {
   return { versao: r.versao };
 }
 
-/* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */
+/* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor.
+   esgotado: true = só aquele tamanho está em falta (23/12). Todos em falta: o produto inteiro fica esgotado. */
 function tamanhosLimpos(p) {
   if (!Array.isArray(p.tamanhos)) return {};
   const vistos = new Set();
@@ -671,12 +672,13 @@ function tamanhosLimpos(p) {
     preco: Math.max(0, numero(t?.preco) || 0),
     /* Promoção ligada (07/12): o preço promocional deste tamanho; vazio = este tamanho fica com o preço normal */
     ...(p.promo === true && preenchido(t?.precoPromo) ? { precoPromo: numero(t.precoPromo) } : {}),
+    ...(t?.esgotado === true ? { esgotado: true } : {}),
   })).filter((t) => t.nome && t.preco > 0 && !vistos.has(t.nome.toLowerCase()) && vistos.add(t.nome.toLowerCase()));
   /* id repetido (cópia de outro tamanho): ganha um novo */
   const ids = new Set();
   tamanhos.forEach((t, i) => { if (ids.has(t.id)) t.id = `t${i + 1}x${Date.now().toString(36).slice(-3)}`; ids.add(t.id); });
   if (!tamanhos.length) return { tamanhos: [] };
-  return { tamanhos, preco: Math.min(...tamanhos.map((t) => t.preco)) };
+  return { tamanhos, preco: Math.min(...tamanhos.map((t) => t.preco)), ...(tamanhos.every((t) => t.esgotado) ? { esgotado: true } : {}) };
 }
 
 /* ---------- Mesas e códigos do QR ---------- */

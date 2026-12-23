@@ -104,16 +104,29 @@ Fomito.vendeSozinho = (prod) => (Fomito.dados.categorias || []).some((c) => c.id
 /* ---------- Tamanhos com preço próprio (ex.: Suco de laranja 300 ml, 900 ml ou 1 litro) ----------
    prod.tamanhos = [{ id, nome, preco }]: o cliente escolhe UM (obrigatório) e o preço do item é o do
    tamanho (não é somado ao do produto). prod.preco guarda o menor, para o "a partir de".
-   Só um tamanho: já vem escolhido. O servidor confere de novo (regras.js). */
-Fomito.tamanhosDo = (prod) => (Array.isArray(prod?.tamanhos) ? prod.tamanhos : []);
+   Só um tamanho: já vem escolhido. O servidor confere de novo (regras.js).
+   Tamanho em falta (23/12, pedido do Miguel): tamanho.esgotado = true some para escolher, só naquele produto (ex.: a Coca
+   de 600 ml acabou), e continua no cadastro. Todos em falta = o produto inteiro fica esgotado (loja.js e cardapio.js).
+   tamanhosDo → os que dá para pedir agora (todos em falta: a lista inteira, para o preço de um produto já esgotado)
+   todosTamanhosDo → também os em falta, para mostrar itens já pedidos e o cadastro */
+Fomito.todosTamanhosDo = (prod) => (Array.isArray(prod?.tamanhos) ? prod.tamanhos : []);
+Fomito.tamanhosDo = (prod) => {
+  const todos = Fomito.todosTamanhosDo(prod);
+  const tem = todos.filter((t) => !t.esgotado);
+  return tem.length ? tem : todos;
+};
+/** Todos os tamanhos do produto estão em falta? (sem tamanhos: não) */
+Fomito.semTamanhoDisponivel = (prod) => Fomito.todosTamanhosDo(prod).length > 0 && Fomito.todosTamanhosDo(prod).every((t) => t.esgotado);
 Fomito.temTamanhos = (prod) => Fomito.tamanhosDo(prod).length > 0;
 /** Precisa escolher (mais de um tamanho) */
 Fomito.escolheTamanho = (prod) => Fomito.tamanhosDo(prod).length > 1;
-/** O tamanho do item: o escolhido, ou o único que existe */
+/** O tamanho do item: o escolhido (mesmo que tenha acabado depois), ou o único que dá para pedir */
 Fomito.tamanhoDo = (prod, tam) => {
   const lista = Fomito.tamanhosDo(prod);
-  return lista.find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
+  return Fomito.todosTamanhosDo(prod).find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
 };
+/** Sobrou um tamanho só porque os outros estão em falta: o botão Adicionar já leva esse (id), sem perguntar */
+Fomito.tamanhoQueSobrou = (prod) => (Fomito.todosTamanhosDo(prod).length > 1 && Fomito.tamanhosDo(prod).length === 1 ? Fomito.tamanhosDo(prod)[0].id : null);
 /** Preço de UMA unidade sem os adicionais: o do tamanho, quando o produto tem.
     Promoção (07/12): o preço promocional, quando ligado (promocao.js; o servidor cobra o mesmo, regras.js) */
 Fomito.precoBase = (prod, tam) => {

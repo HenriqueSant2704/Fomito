@@ -1667,8 +1667,19 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 
 /* Tamanhos do produto (ex.: Suco de laranja 300 ml R$ 8 · 1 litro R$ 20) */
 .tamanhos-editor { display: flex; flex-direction: column; margin-bottom: 6px; }
-.tamanhos-editor__linha { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) 32px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borda); }
+.tamanhos-editor__linha { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(110px, 1fr) 84px 32px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borda); }
 .tamanhos-editor__linha:last-child { border-bottom: 0; }
+.promo-tamanhos .tamanhos-editor__linha { grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) 32px; }
+/* Tamanho em falta (23/12): o interruptor fica ao lado da lixeira; desligado, o nome e o preço ficam apagados */
+.tamanhos-editor .interruptor { justify-self: center; }
+.tamanhos-editor__linha--titulo span:nth-child(3) { text-align: center; }
+.tamanhos-editor__linha--falta .input { color: var(--texto-fraco); text-decoration: line-through; }
+.tamanho-em-falta { color: var(--laranja-escuro); font-weight: 500; }
+@media (max-width: 640px) { /* celular: o nome em cima; preço, interruptor e lixeira embaixo */
+  #cartaoTamanhos .tamanhos-editor__linha { grid-template-columns: minmax(0, 1fr) auto 44px; }
+  #cartaoTamanhos .tamanhos-editor__linha > .input { grid-column: 1 / -1; }
+  #cartaoTamanhos .tamanhos-editor__linha--titulo { display: none; }
+}
 .tamanhos-editor__linha--titulo { padding: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .04em; }
 
 /* Cadastro de produto › Item incluso no preço: como a escolha aparece para o cliente (02/12) */

@@ -620,7 +620,7 @@ function linhaDoItem(item) {
     escolha = dados.produtos.find((x) => x.cat === p.escolha?.cat && x.nome === n)?.id || null;
     partes = partes.slice(1);
   }
-  const tam = Fomito.tamanhosDo(p).find((t) => `${p.nome} ${t.nome}` === nome)?.id || null;
+  const tam = Fomito.todosTamanhosDo(p).find((t) => `${p.nome} ${t.nome}` === nome)?.id || null;
   return { id: p.id, qtd, extras: [...(extras || [])], sem, obs: partes.join(" · ").trim(), ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) };
 }
 
@@ -1287,8 +1287,8 @@ function cliqueLancar(e) {
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-adicionar-novo]")) {
     const id = Number(alvo("[data-adicionar-novo]").dataset.adicionarNovo);
-    const tam = alvo("[data-adicionar-novo]").dataset.tam || null; // botão do tamanho (ex.: suco 300 ml)
     const p = Fomito.produto(id);
+    const tam = alvo("[data-adicionar-novo]").dataset.tam || Fomito.tamanhoQueSobrou(p); // botão do tamanho (ex.: suco 300 ml)
     if (Fomito.temEscolha(p) || (!tam && Fomito.escolheTamanho(p))) return personalizarNovo({ id, tam }); // ex.: jantinha: escolher o espeto
     novaLinha({ id, qtd: 1, ...(tam ? { tam } : {}) });
     return atualizarItensNovo(novo.linhas.length - 1);
