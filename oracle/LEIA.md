@@ -1,5 +1,7 @@
 # Atualização automática no Oracle
 
+As máquinas podem aparecer como `neorq-sistema` e `neorq-banco` (nome novo, 22/12/2026): são as mesmas `fomito-sistema` e `fomito-banco` daqui.
+
 Na máquina `fomito-sistema`, um programa confere o GitHub a cada minuto. Quando chega mudança, ele atualiza sozinho cada sistema que ela afeta. O repositório pode ficar privado: a máquina baixa com a chave de leitura (Deploy key "fomito-sistema Oracle").
 
 ## Quem ele atualiza

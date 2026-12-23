@@ -6,7 +6,7 @@ B=/usr/lib/postgresql/18/bin; D=fomito_$N; T=$(mktemp); trap 'rm -f "$T"' EXIT; 
 [ $MODO = valer ] && SELO=valendo || SELO=ensaio
 adm() { sudo -u postgres $B/psql -XAtq -v ON_ERROR_STOP=1 "$@"; }
 fim() { echo; echo "$*"; exit; }
-[ "$(hostname)" = fomito-banco ] || fim 'ESTA NAO E A fomito-banco. Nada foi mexido.'
+[[ $(hostname) =~ ^(fomito|neorq)-banco$ ]] || fim 'ESTA NAO E A MAQUINA DO BANCO (fomito-banco ou neorq-banco). Nada foi mexido.'
 [ "$(adm -c "select shobj_description(oid,'pg_database') from pg_database where datname='$D'")" != valendo ] || fim 'ESTE BANCO JA ESTA VALENDO NO ORACLE. Nada foi mexido.'
 [ "$(adm -c "select count(*) from pg_stat_activity where datname='$D'")" = 0 ] || fim "O SISTEMA AINDA ESTA USANDO O BANCO. Na fomito-sistema: sudo fomito-restaurante parar $N"
 if [ $MODO = valer ]; then
