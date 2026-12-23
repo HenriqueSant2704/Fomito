@@ -394,7 +394,10 @@ window.Fomito = window.Fomito || {};
       estilo.id = "paginaImpressao";
       document.head.appendChild(estilo);
     }
-    estilo.textContent = `@media print { @page { size: 80mm ${alturaMm}mm; margin: 0; } }`;
+    /* 23/12 (3 Irmãos, pedido #1165): com margem na janela de impressão, o Chrome imprimia a data, o nome da página, o link do
+       painel e "1/1". Quando a página diz o que vai na margem (aqui, nada), ele deixa de pôr os dele (Chrome 131 ou mais novo). */
+    const semLink = '@top-center { content: ""; } @bottom-center { content: ""; }';
+    estilo.textContent = `@media print { @page { size: 80mm ${alturaMm}mm; margin: 0; ${semLink} } }`;
   }
 
   /** Imprime o cupom do pedido. Retorna o texto para mostrar a prévia na tela. */
