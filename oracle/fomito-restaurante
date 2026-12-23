@@ -1,0 +1,102 @@
+#!/bin/bash
+# Monta e cuida de um restaurante na fomito-sistema. Cada um tem usuario, pasta e senhas proprios.
+#   fomito-restaurante preparar NOME          baixa o sistema (ramo main) e mostra a linha para o banco
+#   fomito-restaurante ligar NOME ENDERECO    poe no ar em https://ENDERECO, em modo de ensaio
+#   fomito-restaurante parar NOME             desliga (antes da copia final do banco)
+#   fomito-restaurante valer NOME             tira do modo de ensaio e poe no ar para valer
+set -euo pipefail
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+cd /
+ajuda() { sed -n '2,6s/^# *//p' "$0"; exit 1; }
+ACAO=${1:-} N=${2:-} END=${3:-}
+[[ $N =~ ^[a-z0-9]{2,20}$ ]] || ajuda
+[[ $N != teste && $N != financeiro ]] || { echo 'O teste e o financeiro foram montados de outro jeito. Nada foi mexido.'; exit 1; }
+U=fomito-$N P=/opt/fomito/$N ENV=/etc/fomito/$N.env CASA=/var/lib/fomito-$N
+
+como() { setpriv --reuid "$U" --regid "$(id -g "$U")" --init-groups env -u SUDO_USER HOME="$CASA" USER="$U" LOGNAME="$U" "$@"; }
+por() { # por CHAVE VALOR: troca ou acrescenta uma linha do .env, sem o valor aparecer na lista de processos
+  local t; t=$(mktemp "$ENV.XXXX"); chmod 600 "$t"
+  { grep -v "^$1=" "$ENV" || true; echo "$1=$2"; } > "$t"; mv "$t" "$ENV"
+}
+tirar() { sed -i "/^$1=/d" "$ENV"; }
+ler() { sed -n "s/^$1=//p" "$ENV"; }
+pronto() { [ -s "$ENV" ] && [ -d "$P/node_modules" ] || { echo "Falta preparar: sudo fomito-restaurante preparar $N"; exit 1; }; }
+subir() { # liga e confere na propria porta e, depois, no endereco com cadeado
+  local porta; porta=$(ler PORT)
+  systemctl enable -q "fomito@$N"; systemctl restart "fomito@$N"
+  for _ in $(seq 30); do
+    sleep 2
+    curl -s -m 5 "http://127.0.0.1:$porta/saude" | grep -q '"ok":true' &&
+      curl -s -m 8 --resolve "$1:443:127.0.0.1" "https://$1/saude" | grep -q '"ok":true' && return 0
+  done
+  echo 'AINDA NAO ABRIU. O que ele disse:'; journalctl -u "fomito@$N" -u caddy -n 25 --no-pager -o cat; exit 1
+}
+
+case $ACAO in
+preparar)
+  # A pasta de todos passa a ser do root: um sistema nao consegue trocar a pasta do outro (o "t" do 1775)
+  chown root:fomito /opt/fomito; chmod 1775 /opt/fomito; chmod 700 /opt/fomito/.ssh
+  id "$U" > /dev/null 2>&1 || useradd --system --create-home --home-dir "$CASA" --shell /usr/sbin/nologin "$U"
+  chmod 700 "$CASA"
+  [ -d "$CASA/.ssh" ] || { cp -r /opt/fomito/.ssh "$CASA/.ssh"; chown -R "$U:" "$CASA/.ssh"; chmod 700 "$CASA/.ssh"; }
+  if [ ! -d "$P/.git" ]; then
+    install -d -o "$U" -g "$(id -g "$U")" -m 750 "$P"
+    como git clone -q -b main -c core.sshCommand="ssh -i $CASA/.ssh/github -o IdentitiesOnly=yes" git@github.com:HenriqueSant2704/Fomito.git "$P"
+  fi
+  como env -C "$P" npm ci --omit=dev --no-fund --no-audit --no-update-notifier --loglevel=error
+  if [ ! -s "$ENV" ]; then
+    MAIOR=$(cat /etc/fomito/*.env | sed -n 's/^PORT=//p' | sort -n | tail -1)
+    D=fomito_$N
+    install -m 600 /dev/stdin "$ENV" <<< "NODE_ENV=production
+TZ=America/Sao_Paulo
+PORT=$((${MAIOR:-3000} + 1))
+JWT_SECRET=$(openssl rand -hex 32)
+DATABASE_URL=postgresql://$D:$(openssl rand -hex 24)@10.0.1.51:5432/$D?sslmode=no-verify
+WHATSAPP_SIMULAR=1
+PUSH_SIMULAR=1"
+  fi
+  # Usuario proprio, e a versao publicada (a tela aberta oferece "Atualizar" quando ela muda)
+  mkdir -p "/etc/systemd/system/fomito@$N.service.d"
+  printf '%s\n' '[Service]' "User=$U" "Group=$(id -gn "$U")" 'ExecStart=' \
+    "ExecStart=/bin/sh -c 'export RENDER_GIT_COMMIT=\$\$(git rev-parse HEAD); exec /usr/bin/node src/server.js'" > "/etc/systemd/system/fomito@$N.service.d/usuario.conf"
+  systemctl daemon-reload
+  echo; echo "$N PREPARADO. Copie so a linha de baixo:"
+  # A senha fica nesta maquina: para o banco vai so o verificador, que nao serve para entrar
+  node -e 'const c=require("crypto"),p=require("fs").readFileSync(0,"utf8").match(/:([0-9a-f]{48})@/)[1],s=c.randomBytes(16),h=(k,m)=>c.createHmac("sha256",k).update(m).digest(),k=c.pbkdf2Sync(p,s,4096,32,"sha256"),b=x=>x.toString("base64");console.log("SCRAM-SHA-256$4096:"+b(s)+"$"+b(c.createHash("sha256").update(h(k,"Client Key")).digest())+":"+b(h(k,"Server Key")))' < "$ENV"
+  ;;
+ligar)
+  pronto; [[ $END =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo 'Diga o endereco, sem https://'; exit 1; }
+  C=/etc/caddy/Caddyfile
+  if ! grep -qF "$END {" $C; then
+    cp $C $C.antes
+    printf '%s\n' '' "$END {" '    encode zstd gzip' "    reverse_proxy 127.0.0.1:$(ler PORT)" '}' >> $C
+    caddy validate --config $C > /dev/null 2>&1 || { mv $C.antes $C; echo 'O Caddy nao aceitou o endereco. Nada mudou.'; exit 1; }
+    systemctl reload caddy
+  fi
+  por URL_PUBLICA "https://$END"
+  subir "$END"
+  [ -z "$(ler WHATSAPP_SIMULAR)" ] && echo "$N NO AR EM https://$END" || echo "$N NO AR EM https://$END (ENSAIO: nada vai para os clientes)"
+  ;;
+parar)
+  pronto; systemctl disable -q --now "fomito@$N"; echo "$N PARADO"
+  ;;
+valer)
+  pronto; END=$(ler URL_PUBLICA); END=${END#https://}
+  [ -n "$END" ] || { echo "Falta ligar: sudo fomito-restaurante ligar $N ENDERECO"; exit 1; }
+  if [ -z "$(ler CONTROLE_CHAVE)" ]; then
+    K=; until [ ${#K} -ge 16 ]; do read -rsp 'Cole o CONTROLE_CHAVE do Render e de Enter: ' K < /dev/tty; K=${K//[[:space:]]/}; echo " chegaram ${#K} letras"; done
+    por CONTROLE_CHAVE "$K"
+  fi
+  F=$(sed -n 's/^\(financeiro\.[^ ]*\) {.*/\1/p' /etc/caddy/Caddyfile | tail -1)
+  if [ -n "$F" ]; then # o financeiro mora nesta maquina: fala com ele por dentro
+    por CONTROLE_URL "https://$F"; grep -qF " $F" /etc/hosts || echo "127.0.0.1 $F" >> /etc/hosts
+  fi
+  tirar WHATSAPP_SIMULAR; tirar PUSH_SIMULAR
+  subir "$END"
+  # a chave da mensalidade: 401 e 403 = chave errada
+  R=$(printf 'header = "Authorization: Bearer %s"\n' "$(ler CONTROLE_CHAVE)" | curl -s -m 10 -o /dev/null -w '%{http_code}' -K - "$(ler CONTROLE_URL)/api/restaurante/mensalidade") || true
+  case $R in 401|403) echo 'ATENCAO: a chave da mensalidade nao confere. O resto esta no ar.'; tirar CONTROLE_CHAVE ;; esac
+  echo "$N VALENDO EM https://$END"
+  ;;
+*) ajuda ;;
+esac
