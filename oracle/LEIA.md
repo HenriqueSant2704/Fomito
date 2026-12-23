@@ -30,5 +30,21 @@ Ele não troca a si mesmo. Na fomito-sistema:
 
     sudo -H -u fomito git -C /opt/fomito/teste fetch -q origin sistema-real && sudo -H -u fomito git -C /opt/fomito/teste show FETCH_HEAD:oracle/instalar.sh | sudo bash
 
-## Antes do 3 Irmãos
-Hoje todos os sistemas rodam com o mesmo usuário `fomito`, que consegue ler as senhas de todos em `/etc/fomito`. Restaurante em produção deve ter usuário próprio (dono da pasta e do `.env`, e `User=` num ajuste do serviço). O programa já usa o dono de cada pasta.
+## Restaurante em produção (`fomito-restaurante` e `copiar-banco.sh`)
+Cada restaurante tem usuário (`fomito-<nome>`), pasta, `.env` e banco só dele: o código do Teste, que entra sozinho, não consegue ler as senhas nem trocar a pasta de um restaurante. Segue o ramo `main`.
+
+Montar sem a loja usar (ensaio):
+1. fomito-sistema: `sudo fomito-restaurante preparar <nome>`. Mostra a linha `SCRAM-SHA-256...` (não serve para entrar no banco).
+2. fomito-banco: colar `copiar-banco.sh` com `@@MODO@@` = `ensaio`, `@@NOME@@`, `@@LOJA@@` = parte do nome da loja, `@@ANTIGO@@` = endereço antigo e `@@VERIF@@` = a linha do passo 1. No Neon ele só lê. A sessão do WhatsApp e os aparelhos das notificações ficam de fora.
+3. fomito-sistema: `sudo fomito-restaurante ligar <nome> <endereço>`. No ensaio, WhatsApp e notificações são simulados: nada chega aos clientes. A Mensalidade não aparece.
+
+Dia da troca, com a loja fechada:
+1. Render: criar a variável `MUDOU_PARA=https://<endereço>` (precisa da versão da `main` com `src/mudou.js`). O servidor antigo solta o banco e o WhatsApp e só leva para o endereço novo, inclusive o QR das mesas.
+2. fomito-sistema: `sudo fomito-restaurante parar <nome>`.
+3. fomito-banco: `copiar-banco.sh` com `@@MODO@@` = `valer` (sem `@@VERIF@@`). Recusa se o endereço antigo ainda não leva ao novo. Apaga a cópia do ensaio e marca o banco como valendo: depois disso ele não aceita outra cópia por cima.
+4. fomito-sistema: `sudo fomito-restaurante valer <nome>`. Pede o `CONTROLE_CHAVE` do Render.
+
+Depois da troca, todos entram de novo com a mesma senha e ligam de novo as notificações, porque o endereço mudou.
+Voltar: apagar `MUDOU_PARA` no Render e `parar` no Oracle. O que entrou no Oracle depois da troca não está no Neon.
+
+O Teste e o financeiro continuam os dois com o usuário `fomito`.

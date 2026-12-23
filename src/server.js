@@ -1,6 +1,12 @@
 require('dotenv').config();
 process.env.TZ ||= 'America/Sao_Paulo'; // "hoje" do caixa e dos relatórios é o dia da loja
 
+/* A loja mudou de endereço: este servidor só leva para o novo (src/mudou.js), sem abrir o banco nem o WhatsApp */
+if (process.env.MUDOU_PARA) {
+  require('./mudou').iniciar(process.env.MUDOU_PARA, Number(process.env.PORT) || 3000);
+  return;
+}
+
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
