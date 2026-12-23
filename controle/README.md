@@ -65,7 +65,9 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 - Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
 - O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
 
-## Hospedagem (Render)
+## Hospedagem
+
+Desde 22/12/2026 fica no Oracle (serviço `fomito@financeiro`, na máquina fomito-sistema) e se atualiza sozinho quando a `sistema-real` muda: ver `oracle/LEIA.md`. O do Render está pausado; os passos abaixo ficam para referência.
 
 - New › Web Service › repositório do Fomito
 - Root Directory: `controle` · Build: `npm ci --omit=dev` · Start: `npm start` · Health Check Path: `/saude`
