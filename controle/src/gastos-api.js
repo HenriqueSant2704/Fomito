@@ -1,0 +1,143 @@
+/* Gravações da tela Gastos e sobra. Entra no fim da equipe-api, então tudo aqui já passou pelo login. */
+const express = require('express');
+const db = require('./banco');
+const regras = require('./regras');
+const { SOCIOS, EQUIPE, CATEGORIAS, REPETE, lancarCertos } = require('./gastos');
+
+const r = express.Router();
+const VALOR_MAX = 100000, DATA_MIN = '2020-01-01';
+const rota = (fn) => (req, res, next) => fn(req, res).catch(next);
+const recusa = (res, erro, status = 400) => res.status(status).json({ erro });
+const texto = (v, max) => String(v ?? '').trim().slice(0, max);
+/** Data de verdade "AAAA-MM-DD", de 2020 em diante */
+function dataOk(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < DATA_MIN) return false;
+  const t = new Date(d + 'T12:00:00Z');
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+}
+const quemOk = (q) => q === EQUIPE || SOCIOS.includes(q);
+const valorOk = (v, min) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= VALOR_MAX;
+
+/** O que dá para mudar depois de cadastrado (nos dois tipos) */
+function dadosComuns(b, tipo) {
+  const d = { nome: texto(b.nome, 80), categoria: CATEGORIAS.includes(b.categoria) ? b.categoria : 'Outros', pago_por: b.pago_por, nota: texto(b.nota, 300) || null, valor: null, estimativa: null, estimativa_por: 'mes' };
+  if (!d.nome) return { erro: 'Escreva o nome do gasto.' };
+  if (!quemOk(d.pago_por)) return { erro: 'Escolha quem paga.' };
+  if (tipo === 'certo') {
+    if (!valorOk(b.valor, 0.01)) return { erro: 'Confira o valor do gasto.' };
+    d.valor = b.valor;
+  } else if (b.estimativa != null) {
+    if (!valorOk(b.estimativa, 0.01)) return { erro: 'Confira quanto costuma dar (ou deixe vazio).' };
+    d.estimativa = b.estimativa;
+    d.estimativa_por = b.estimativa_por === 'dia' ? 'dia' : 'mes';
+  }
+  return d;
+}
+async function acharGasto(id) {
+  const { rows } = await db.query('SELECT * FROM gastos WHERE id = $1 AND excluido_em IS NULL', [Number(id) || 0]);
+  return rows[0];
+}
+
+r.post('/gastos', rota(async (req, res) => {
+  const b = req.body || {}, h = regras.hoje();
+  if (!['certo', 'varia'].includes(b.tipo)) return recusa(res, 'Escolha o tipo do gasto.');
+  const d = dadosComuns(b, b.tipo);
+  if (d.erro) return recusa(res, d.erro);
+  if (b.tipo === 'certo' && !Object.hasOwn(REPETE, b.repete || '')) return recusa(res, 'Escolha de quanto em quanto tempo ele se repete.');
+  if (!dataOk(b.inicio)) return recusa(res, 'Confira a data.');
+  if (b.tipo === 'varia' && b.inicio > h) return recusa(res, 'A data de quando começou não pode ser no futuro.');
+  if (+b.inicio.slice(0, 4) > +h.slice(0, 4) + 2) return recusa(res, 'Confira o ano da data.');
+  const { rows } = await db.query(
+    `INSERT INTO gastos (nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, nota, criado_por)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    [d.nome, d.categoria, b.tipo, b.tipo === 'certo' ? b.repete : null, d.valor, d.estimativa, d.estimativa_por, d.pago_por, b.inicio, d.nota, req.usuario.nome]);
+  res.json({ id: rows[0].id });
+}));
+
+/* Editar: valor novo e "quem paga" valem para os próximos pagamentos; os que já foram lançados ficam como estão (corrige um por um) */
+r.put('/gastos/:id', rota(async (req, res) => {
+  const g = await acharGasto(req.params.id);
+  if (!g) return recusa(res, 'Gasto não encontrado.', 404);
+  const d = dadosComuns(req.body || {}, g.tipo);
+  if (d.erro) return recusa(res, d.erro);
+  await lancarCertos(regras.hoje()); // o que já venceu entra com o valor de antes
+  await db.query('UPDATE gastos SET nome=$2, categoria=$3, valor=$4, estimativa=$5, estimativa_por=$6, pago_por=$7, nota=$8 WHERE id=$1',
+    [g.id, d.nome, d.categoria, d.valor, d.estimativa, d.estimativa_por, d.pago_por, d.nota]);
+  res.json({ ok: true });
+}));
+
+/* Encerrar: vocês pararam de usar. Não lança mais nada; o que já foi pago continua nas contas */
+r.post('/gastos/:id/encerrar', rota(async (req, res) => {
+  const h = regras.hoje();
+  await lancarCertos(h);
+  const { rowCount } = await db.query('UPDATE gastos SET encerrado_em=$2, encerrado_por=$3 WHERE id=$1 AND encerrado_em IS NULL AND excluido_em IS NULL',
+    [Number(req.params.id) || 0, h, req.usuario.nome]);
+  if (!rowCount) return recusa(res, 'Este gasto já está encerrado.', 409);
+  res.json({ ok: true });
+}));
+r.post('/gastos/:id/reabrir', rota(async (req, res) => {
+  const { rowCount } = await db.query('UPDATE gastos SET encerrado_em=NULL, encerrado_por=NULL, gerar_desde=$2 WHERE id=$1 AND encerrado_em IS NOT NULL AND excluido_em IS NULL',
+    [Number(req.params.id) || 0, regras.hoje()]);
+  if (!rowCount) return recusa(res, 'Este gasto já está em uso.', 409);
+  res.json({ ok: true });
+}));
+/* Excluir: cadastrado por engano. Sai de todas as contas, com os pagamentos (fica guardado no banco, só não aparece) */
+r.post('/gastos/:id/excluir', rota(async (req, res) => {
+  const { rowCount } = await db.query('UPDATE gastos SET excluido_em=now(), excluido_por=$2 WHERE id=$1 AND excluido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);
+  if (!rowCount) return recusa(res, 'Gasto não encontrado.', 404);
+  res.json({ ok: true });
+}));
+
+/** Pagamento: valor (0 vale, para "este mês não cobraram nada"), data que não seja no futuro, quem pagou */
+function dadosPagamento(b) {
+  if (!valorOk(b.valor, 0)) return { erro: 'Confira o valor.' };
+  if (!dataOk(b.data)) return { erro: 'Confira a data.' };
+  if (b.data > regras.hoje()) return { erro: 'A data não pode ser no futuro.' };
+  if (!quemOk(b.pago_por)) return { erro: 'Escolha quem pagou.' };
+  return { valor: b.valor, data: b.data, pago_por: b.pago_por, nota: texto(b.nota, 300) || null };
+}
+r.post('/gastos/:id/pagamentos', rota(async (req, res) => {
+  const g = await acharGasto(req.params.id);
+  if (!g) return recusa(res, 'Gasto não encontrado.', 404);
+  if (g.tipo !== 'varia') return recusa(res, 'Este gasto se lança sozinho. Para corrigir um valor, edite o pagamento dele.', 409);
+  const d = dadosPagamento(req.body || {});
+  if (d.erro) return recusa(res, d.erro);
+  const { rows } = await db.query('INSERT INTO gasto_pagamentos (gasto_id, data, valor, pago_por, nota, criado_por) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+    [g.id, d.data, d.valor, d.pago_por, d.nota, req.usuario.nome]);
+  res.json({ id: rows[0].id });
+}));
+r.put('/pagamentos/:id', rota(async (req, res) => {
+  const d = dadosPagamento(req.body || {});
+  if (d.erro) return recusa(res, d.erro);
+  const { rowCount } = await db.query('UPDATE gasto_pagamentos SET data=$2, valor=$3, pago_por=$4, nota=$5 WHERE id=$1 AND removido_em IS NULL',
+    [Number(req.params.id) || 0, d.data, d.valor, d.pago_por, d.nota]);
+  if (!rowCount) return recusa(res, 'Pagamento não encontrado.', 404);
+  res.json({ ok: true });
+}));
+r.post('/pagamentos/:id/excluir', rota(async (req, res) => {
+  const { rowCount } = await db.query('UPDATE gasto_pagamentos SET removido_em=now(), removido_por=$2 WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);
+  if (!rowCount) return recusa(res, 'Pagamento não encontrado.', 404);
+  res.json({ ok: true });
+}));
+
+/* Divisão da sobra: vale do mês escolhido em diante; os meses anteriores ficam como eram.
+   "repartir" (gasto anual aos pedaços ou inteiro) é só o jeito de mostrar e vale para todos os meses. */
+r.put('/divisao', rota(async (req, res) => {
+  const b = req.body || {}, mudaParte = b.miguel != null;
+  if (mudaParte && (!valorOk(b.miguel, 0) || b.miguel > 100)) return recusa(res, 'A parte de cada um vai de 0 a 100%.');
+  if (mudaParte && (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.desde || '') || b.desde > regras.proximoMes(regras.hoje().slice(0, 7)))) return recusa(res, 'Escolha a partir de que mês vale.');
+  if (typeof b.repartir !== 'boolean') return recusa(res, 'Escolha como o gasto anual entra nas contas.');
+  const c = await db.pool.connect();
+  try {
+    await c.query('BEGIN');
+    if (mudaParte) {
+      await c.query('DELETE FROM divisoes WHERE desde >= $1', [b.desde]);
+      await c.query('INSERT INTO divisoes (desde, miguel, por) VALUES ($1,$2,$3)', [b.desde, b.miguel, req.usuario.nome]);
+    }
+    await c.query('UPDATE regras SET gasto_repartir=$1 WHERE id=1', [b.repartir]);
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  res.json({ ok: true });
+}));
+
+module.exports = { router: r };
