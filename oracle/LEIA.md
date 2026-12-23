@@ -47,6 +47,9 @@ Dia da troca, com a loja fechada:
 4. fomito-sistema: `sudo fomito-restaurante valer <nome>`. Pede o `CONTROLE_CHAVE` do Render.
 
 Depois da troca, todos entram de novo com a mesma senha e ligam de novo as notificações, porque o endereço mudou.
-Voltar: apagar `MUDOU_PARA` no Render e `parar` no Oracle. O que entrou no Oracle depois da troca não está no Neon.
+Voltar sem perder o que vendeu no Oracle:
+1. fomito-sistema: `sudo fomito-restaurante parar <nome>`.
+2. fomito-banco: colar `voltar-banco.sh` com `@@NOME@@` e `@@LOJA@@`. Guarda o que está no Neon em `/var/lib/postgresql/neon_<nome>_<data>.dump`, leva tudo do Oracle de uma vez (se falhar, o Neon fica como estava) e compara as tabelas. A sessão do WhatsApp vai junto.
+3. Render: apagar `MUDOU_PARA`.
 
 O Teste e o financeiro continuam os dois com o usuário `fomito`.
