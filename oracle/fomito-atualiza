@@ -1,0 +1,116 @@
+#!/bin/bash
+# Atualiza sozinho cada sistema de /opt/fomito quando o GitHub muda. Sistema novo entra sozinho.
+#   fomito-atualiza         confere e atualiza agora
+#   fomito-atualiza lista   mostra a versao de cada um
+# Cada pasta segue o ramo em que foi baixada. Se a versao nova nao abrir, volta para a anterior.
+set -uo pipefail
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+cd /
+export TZ=America/Sao_Paulo GIT_TERMINAL_PROMPT=0
+BASE=/opt/fomito
+GUARDA=/var/lib/fomito-atualiza   # <nome>.falha: "versao defeito|tentar hora"
+ESPERA=900                        # segundos ate insistir quando a falha pode nao ser da versao
+AVISO_URL=
+[ -r /etc/fomito-atualiza.conf ] && . /etc/fomito-atualiza.conf
+mkdir -p "$GUARDA"
+
+como() { # git e npm rodam como o dono da pasta, nunca como root (setpriv: o sudo encheria o registro a cada minuto)
+  setpriv --reuid "$DONO" --regid "$(id -g "$DONO")" --init-groups env -u SUDO_USER HOME="$(getent passwd "$DONO" | cut -d: -f6)" USER="$DONO" LOGNAME="$DONO" "$@"
+}
+g() { como git -C "$P" "$@"; }
+versao() { g log -1 --format='%h de %cd' --date=format-local:'%d/%m %Hh%M' "$1"; }
+dizer() { echo "$N: $*"; }
+falhou() { echo "$1 $2 $(date +%s)" > "$GUARDA/$N.falha"; }
+limpar() { rm -rf -- "$LIXO" "$NOVA"; [ ! -e "$VELHA" ] || mv -T -- "$VELHA" "$LIXO"; rm -rf -- "$LIXO"; }
+no_ar() { curl -s -m 5 "http://127.0.0.1:$PORTA/saude" | grep -q '"ok":true'; }
+propriedade() { systemctl show -P "$1" "fomito@$N"; }
+
+abriu() { # respondeu e continua de pe 5 segundos depois
+  local fim=$((SECONDS + 90)) pid
+  while [ $SECONDS -lt $fim ]; do
+    sleep 2
+    pid=$(propriedade MainPID)
+    if no_ar; then sleep 5; no_ar && [ "$pid" = "$(propriedade MainPID)" ] && return 0; fi
+    [ "$(propriedade NRestarts)" -lt 3 ] || return 1
+  done
+  return 1
+}
+
+conferir() { # a versao nova ja esta na pasta e a anterior esta em $VELHA
+  local novo; novo=$(g rev-parse HEAD)
+  systemctl restart "fomito@$N"
+  if abriu; then
+    rm -f "$GUARDA/$N.falha"; dizer "ATUALIZADO para $(versao HEAD)"; limpar; return 0
+  fi
+  dizer 'a versao nova nao abriu. O que ela disse:'
+  journalctl -u "fomito@$N" -n 15 --no-pager -o cat
+  falhou "$novo" tentar
+  rm -rf -- "$LIXO"; mv -T -- "$P" "$LIXO" && mv -T -- "$VELHA" "$P" || return 1
+  systemctl restart "fomito@$N"
+  if abriu; then
+    falhou "$novo" defeito; dizer "VOLTEI para $(versao HEAD), que esta no ar. Espero uma versao corrigida"
+  else dizer 'A ANTERIOR TAMBEM NAO ABRIU: deve ser o banco ou a maquina, nao a versao. Tento de novo em 15 minutos'; fi
+  limpar; return 1
+}
+
+atualizar() {
+  local ramo url novo velho v tipo hora onde
+  if [ -d "$VELHA" ]; then # a maquina desligou no meio da troca
+    dizer 'terminando uma atualizacao que parou no meio'
+    if [ -d "$P" ]; then conferir; return; fi
+    mv -T -- "$VELHA" "$P" && systemctl restart "fomito@$N"
+    limpar; abriu || dizer 'voltou a versao anterior, mas ela ainda nao respondeu'
+  fi
+  ramo=$(g symbolic-ref --short HEAD) && velho=$(g rev-parse HEAD) && url=$(g remote get-url origin) || return 1
+  if [ -z "${RAMOS[$url]:-}" ]; then # uma consulta so ao GitHub, mesmo com muitos sistemas
+    RAMOS[$url]=$(como timeout 60 git -C "$P" ls-remote --heads origin) && [ -n "${RAMOS[$url]}" ] ||
+      { dizer 'nao consegui falar com o GitHub, tento de novo em 1 minuto'; SEM_GITHUB=1; return 0; }
+  fi
+  novo=$(awk -v r="refs/heads/$ramo" '$2 == r { print $1 }' <<< "${RAMOS[$url]}")
+  [ -n "$novo" ] || { dizer "o ramo $ramo nao existe mais no GitHub"; return 1; }
+  if [ "$novo" = "$velho" ]; then rm -f "$GUARDA/$N.falha"; [ ! -t 1 ] || dizer "ja esta em dia ($(versao HEAD))"; return 0; fi
+  if read -r v tipo hora 2> /dev/null < "$GUARDA/$N.falha" && [ "$v" = "$novo" ]; then
+    if [ "$tipo" = defeito ]; then [ ! -t 1 ] || dizer 'a versao mais nova nao abriu; continuo na anterior ate chegar uma corrigida'; return 1; fi
+    if [ $(($(date +%s) - hora)) -lt $ESPERA ]; then [ ! -t 1 ] || dizer 'a ultima tentativa falhou; tento de novo em ate 15 minutos'; return 1; fi
+  fi
+  como timeout 300 git -C "$P" fetch -q origin "$ramo" || { dizer 'nao consegui baixar do GitHub, tento de novo em 1 minuto'; SEM_GITHUB=1; return 0; }
+  novo=$(g rev-parse FETCH_HEAD) || return 1
+
+  if [ -n "$SUB" ]; then onde=("$SUB"); else onde=(. ':!controle' ':!docs' ':!test' ':!oracle' ':!.github'); fi
+  if g diff --quiet "$velho" "$novo" -- "${onde[@]}"; then
+    g reset -q --hard "$novo" && rm -f "$GUARDA/$N.falha" && dizer "$(versao HEAD), sem mudanca nele, nao precisou reiniciar"; return
+  fi
+
+  # monta a versao nova numa pasta ao lado, com o sistema ainda no ar
+  dizer "chegou $(versao "$novo"), preparando"
+  limpar
+  if ! { cp -a -- "$P" "$NOVA" && como git -C "$NOVA" reset -q --hard "$novo" &&
+    { g diff --quiet "$velho" "$novo" -- "${SUB:+$SUB/}package.json" "${SUB:+$SUB/}package-lock.json" ||
+      como env -C "$NOVA/$SUB" timeout 600 npm ci --omit=dev --no-fund --no-audit --loglevel=error > /dev/null; }; }; then
+    falhou "$novo" tentar; limpar; dizer 'nao consegui preparar a versao nova. A atual continua no ar, tento de novo em 15 minutos'; return 1
+  fi
+  mv -T -- "$P" "$VELHA" && mv -T -- "$NOVA" "$P" && conferir
+}
+
+[ "${1:-}" = '' ] || [ "$1" = lista ] || { sed -n '2,5s/^# *//p' "$0"; exit 1; }
+exec 9> "$GUARDA/trava"
+[ "${1:-}" = lista ] || flock -n 9 || { echo 'Ja tem uma atualizacao rodando. Espere 1 minuto.'; exit 0; }
+declare -A RAMOS=()
+falhas= SEM_GITHUB=
+for env in /etc/fomito/*.env; do
+  N=$(basename "$env" .env); P=$BASE/$N; NOVA=$BASE/.$N.nova VELHA=$BASE/.$N.velha LIXO=$BASE/.$N.lixo
+  [ -d "$P/.git" ] || [ -d "$VELHA/.git" ] || continue
+  systemctl is-enabled -q "fomito@$N" 2> /dev/null || continue
+  [ -d "$P" ] && DONO=$(stat -c %U "$P") || DONO=$(stat -c %U "$VELHA")
+  PORTA=$(sed -n 's/^PORT=//p' "$env"); SUB=$(propriedade WorkingDirectory); SUB=${SUB#"$P"}; SUB=${SUB#/}
+  if [ "${1:-}" = lista ]; then
+    no_ar && s='no ar' || s='FORA DO AR'
+    [ ! -f "$GUARDA/$N.falha" ] || s="$s, A VERSAO MAIS NOVA NAO ENTROU"
+    dizer "$(versao HEAD), segue $(g symbolic-ref --short HEAD), $s"
+  else atualizar || falhas="$falhas $N"; fi
+done
+[ "${1:-}" != lista ] || exit 0
+if [ -n "$AVISO_URL" ] && { [ -n "$falhas" ] || [ -z "$SEM_GITHUB" ]; }; then
+  curl -fsS -m 20 --retry 2 -o /dev/null --data-raw "falhou:${falhas:- nenhum}" "$AVISO_URL${falhas:+/fail}" || echo 'O aviso nao saiu.'
+fi
+[ -z "$falhas" ]
