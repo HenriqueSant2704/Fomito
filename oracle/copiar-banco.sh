@@ -2,7 +2,6 @@
 # COLAR na fomito-banco. Copia o banco de um restaurante do Neon para o Oracle e confere tabela por tabela.
 # No Neon ele so le. MODO=ensaio: sem a sessao do WhatsApp. MODO=valer: tudo, com o sistema antigo ja desligado.
 MODO=@@MODO@@ N=@@NOME@@ LOJA='@@LOJA@@' ANTIGO='@@ANTIGO@@'
-V='@@VERIF@@'
 B=/usr/lib/postgresql/18/bin; D=fomito_$N; T=$(mktemp); trap 'rm -f "$T"' EXIT; cd /
 [ $MODO = valer ] && SELO=valendo || SELO=ensaio
 adm() { sudo -u postgres $B/psql -XAtq -v ON_ERROR_STOP=1 "$@"; }
@@ -15,6 +14,9 @@ if [ $MODO = valer ]; then
   case $R in ''|"$ANTIGO"*) fim "O ENDERECO ANTIGO AINDA NAO LEVA AO NOVO. Nada foi mexido." ;; esac
   echo "O endereco antigo ja leva para $R. Espero 1 minuto para o sistema antigo desligar..."; sleep 60
 fi
+V=; if [ $MODO = ensaio ]; then # a linha tem tamanho certo: cortada, a senha do banco ficaria errada sem avisar
+  until [[ $V =~ ^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=$ ]]; do [ -z "$V" ] || echo 'Veio cortada ou errada. Copie a linha inteira.'; read -rp "Cole a linha SCRAM-SHA-256 e de Enter: " V; V=${V//[[:space:]]/}; done
+fi
 U=; until [[ $U =~ ^postgres(ql)?://[^[:space:]]+@[^[:space:]]+/[^[:space:]]+$ ]]; do read -rsp "Cole o DATABASE_URL do Render e de Enter: " U; U=${U//[[:space:]]/}; echo " chegaram ${#U} letras"; done
 U=${U/-pooler./.}
 NOME=$($B/psql -XAtq "$U" -c "select config->'marca'->>'nome' from loja where id=1") || fim 'NAO ENTROU NO BANCO DO RESTAURANTE. Nada foi mexido.'
@@ -23,7 +25,7 @@ echo "Restaurante: $NOME. Copiando..."
 FORA=(--exclude-table-data=public.push_inscricoes); PULA="'push_inscricoes'"
 [ $MODO = valer ] || { FORA+=(--exclude-table-data=public.wa_auth); PULA="$PULA,'wa_auth'"; }
 [ "$(adm -c "select 1 from pg_roles where rolname='$D'")" ] || adm -c "create role $D login" || exit
-[[ $V != SCRAM* ]] || adm -c "alter role $D password '$V'" || exit
+[ -z "$V" ] || adm -c "alter role $D password '$V'" || exit
 L=$($B/psql -XAtq "$U" -c "select datcollate from pg_database where datname=current_database()")
 [[ $L =~ ^[A-Za-z0-9._-]+$ ]] || exit
 $B/pg_dump -Fc -t 'public.*' "${FORA[@]}" -f "$T" "$U" || fim 'A COPIA FALHOU. Nada foi mexido.'
