@@ -57,12 +57,17 @@ const ICO = {
   editar: '<path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
   sair: '<path d="M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 17l5-5-5-5M15 12H3"/>',
   escudo: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  globo: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  servidor: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  banco: '<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13C4 20 7.6 21 12 21s8-1 8-2.5v-13M4 12c0 1.5 3.6 2.5 8 2.5s8-1 8-2.5"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  pulso: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   pix: '<path d="M12 3l4 4-4 4-4-4zM12 13l4 4-4 4-4-4zM3 12l4-4 4 4-4 4zM13 12l4-4 4 4-4 4z"/>',
 };
 const svg = (k, sw = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
 
 let D = null;                    // dados do servidor
-let rota = 'geral';              // geral, restaurantes, comprovantes, lembretes, ajustes ou r-<id> (página do restaurante)
+let rota = 'geral';              // geral, restaurantes, comprovantes, lembretes, gastos, ajustes ou r-<id> (página do restaurante)
 let filtro = 'ativos', busca = '', aba = 'faturas', filtroF = 'todas', compSel = null, gavetaId = null;
 
 /* ---------- conversa com o servidor ---------- */
@@ -80,7 +85,12 @@ async function api(caminho, corpo, metodo) {
 async function carregar() {
   D = await api('/tudo');
   render();
-  if (gavetaId) { if (acharF(gavetaId)) abrirFatura(gavetaId); else fecharGaveta(); }
+  reabrirGaveta();
+}
+/** Depois de buscar os dados de novo, atualiza o painel lateral que está aberto (fatura, ou gasto: "g" + id) */
+function reabrirGaveta() {
+  if (!gavetaId) return;
+  if (String(gavetaId)[0] === 'g') { if (!Gastos.abrirGasto(gavetaId.slice(1))) fecharGaveta(); } else if (acharF(gavetaId)) abrirFatura(gavetaId); else fecharGaveta();
 }
 
 /* ---------- regras das mensalidades ---------- */
@@ -431,7 +441,7 @@ const cab = (t, s) => `<div class="cab"><div><h2>${t}</h2>${s ? `<div class="sua
 
 /* Painel lateral com o detalhe da fatura */
 const GF = document.createElement('div'); GF.className = 'gaveta-fundo';
-const GV = document.createElement('aside'); GV.className = 'gaveta'; GV.setAttribute('aria-label', 'Detalhe da fatura');
+const GV = document.createElement('aside'); GV.className = 'gaveta'; GV.setAttribute('aria-label', 'Detalhe');
 document.body.append(GF, GV);
 GF.addEventListener('click', () => fecharGaveta());
 function fecharGaveta() { gavetaId = null; GV.classList.remove('on'); GF.classList.remove('on'); }
@@ -477,6 +487,13 @@ function abrirFatura(id) {
     <p style="margin:18px 0 0"><button class="btn fant peq" data-ir="r-${f.r.id}">Abrir a página de ${esc(f.r.nome)} ${svg('seta')}</button></p>
    </div>
    ${botoes ? `<div class="gaveta__pe">${botoes}</div>` : ''}`;
+  GF.classList.add('on'); GV.classList.add('on');
+  if (!jaAberta) GV.querySelector('.fechar')?.focus();
+}
+/** Abre o painel lateral com outro conteúdo (a tela Gastos e sobra usa) */
+function gaveta(html, id) {
+  const jaAberta = gavetaId === id;
+  gavetaId = id; GV.innerHTML = html;
   GF.classList.add('on'); GV.classList.add('on');
   if (!jaAberta) GV.querySelector('.fechar')?.focus();
 }
@@ -811,6 +828,7 @@ const MENU = [
   ['restaurantes', 'Restaurantes', 'Os dados e os pagamentos de cada restaurante', 'rest'],
   ['comprovantes', 'Conferir comprovantes', 'Quem clicou em Já paguei e mandou o comprovante', 'comp'],
   ['lembretes', 'Lembretes', 'Avisar no WhatsApp quem deixou a mensalidade vencer', 'sino'],
+  ['gastos', 'Gastos e sobra', 'Os gastos do Fomito e quanto sobra para cada um', 'carteira'],
   ['ajustes', 'Regras da cobrança', 'Vencimento, avisos, Pix e texto do lembrete', 'regras'],
 ];
 const LOGO = '<img src="img/fomito-logo.png" alt="Fomito">'; // logo do Fomito (chapéu de chef, 16/12)
@@ -837,14 +855,15 @@ function render() {
   $('#raiz').innerHTML = `<div class="app"><nav class="lado" aria-label="Menu">
    <a class="lado__logo" href="#geral" data-ir="geral">${LOGO}</a><span class="lado__tag">${svg('escudo')}Controle de mensalidades</span>
    <div class="lado__sec">Cobrança</div>${MENU.slice(0, 4).map(navBtn).join('')}
-   <div class="lado__sec">Configurar</div>${navBtn(MENU[4])}
+   <div class="lado__sec">Dinheiro</div>${navBtn(MENU[4])}
+   <div class="lado__sec">Configurar</div>${navBtn(MENU[5])}
    <div class="lado__eu"><div class="av" style="background:var(--roxo)">${esc(ini(D.eu))}</div><div style="flex:1"><b>${esc(D.eu)}</b><button id="sair">${svg('sair').replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:4px"')}Sair</button></div></div>
   </nav>
   <main><header class="topo">
    <div class="topo__tit">${rest ? `<button class="topo__voltar" data-ir="restaurantes">${svg('volta').replace('<svg', '<svg style="width:15px;height:15px"')}Restaurantes</button><p style="margin:0">Dados, pagamentos e histórico do restaurante</p>` : `<h1>${tit}</h1><p>${sub}</p>`}</div>
    <div class="topo__dir"><div class="busca-g">${svg('busca')}<input id="buscaG" placeholder="Buscar restaurante" autocomplete="off" aria-label="Buscar restaurante"><div class="busca-res oculto" id="buscaRes"></div></div>
     <span class="hoje">${svg('cal').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;margin-right:6px"')}${hojeTxt}</span>
-    <button class="btn pri" data-lancar="${rest ? rest.id : ''}">${svg('mais', 2.2)}Lançar fatura</button></div>
+    ${rota === 'gastos' ? `<button class="btn pri" data-gnovo="certo">${svg('mais', 2.2)}Novo gasto</button>` : `<button class="btn pri" data-lancar="${rest ? rest.id : ''}">${svg('mais', 2.2)}Lançar fatura</button>`}</div>
   </header>
   <section>${rest ? T.rest(rest) : T[rota]()}</section></main></div>`;
   if (rota === 'ajustes') previa();
@@ -901,7 +920,7 @@ async function atualizarSozinho() {
     if (JSON.stringify(novo) === velho) return;
     const y = window.scrollY;
     D = novo; render(); window.scrollTo(0, y);
-    if (gavetaId) { if (acharF(gavetaId)) abrirFatura(gavetaId); else fecharGaveta(); }
+    reabrirGaveta();
     const chegou = todas().filter((f) => f.situacao === 'em_analise' && !antes.has(f.id));
     if (chegou.length === 1) toast(`Chegou comprovante de ${chegou[0].r.nome} (${nomeRef(chegou[0].referencia)}). Está em Conferir comprovantes.`, 8000);
     else if (chegou.length > 1) toast(`Chegaram ${chegou.length} comprovantes novos. Estão em Conferir comprovantes.`, 8000);
@@ -909,6 +928,10 @@ async function atualizarSozinho() {
 }
 setInterval(atualizarSozinho, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); });
+
+/* Tela Gastos e sobra (gastos.js) */
+const Gastos = window.telaGastos({ $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, dados: () => D });
+T.gastos = Gastos.tela;
 
 window.addEventListener('hashchange', () => { if (D) { fechar(); fecharGaveta(); aplicarRota(); } });
 { const h = location.hash.slice(1); if (MENU.some((m) => m[0] === h) || /^r-\d+$/.test(h)) rota = h; }

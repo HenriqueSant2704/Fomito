@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('./banco');
 const regras = require('./regras');
+const gastos = require('./gastos');
 const { novaChave, TIPOS: TIPOS_COMP, confere, LIMITE: LIMITE_COMP } = require('./restaurante-api');
 
 const r = express.Router();
@@ -113,8 +114,9 @@ r.get('/tudo', async (req, res, next) => {
       recusas: recs.rows.filter((x) => x.fatura_id === f.id),
       lembretes: lembs.rows.filter((x) => x.fatura_id === f.id),
     }));
+    const dinheiro = await gastos.ler(h, faturas, rg.gasto_repartir);
     res.json({
-      hoje: h, eu: req.usuario.nome, regras: rg,
+      hoje: h, eu: req.usuario.nome, regras: rg, dinheiro,
       restaurantes: rests.rows.map((x) => ({ ...x, faturas: faturas.filter((f) => f.restaurante_id === x.id) })),
     });
   } catch (e) { next(e); }
@@ -409,5 +411,8 @@ r.put('/regras', async (req, res, next) => {
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
+
+/* Gastos, anotações de valor e divisão da sobra (já com login) */
+r.use(require('./gastos-api').router);
 
 module.exports = { router: r, COOKIE };

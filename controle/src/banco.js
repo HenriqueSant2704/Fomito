@@ -102,6 +102,51 @@ CREATE TABLE IF NOT EXISTS lembretes (
   por TEXT NOT NULL,
   em TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Gastos (23/12): o que custa manter o Fomito. "certo" = valor sabido, que se repete e se lança sozinho; "varia" = só se sabe quando cobram, anotado à mão
+CREATE TABLE IF NOT EXISTS gastos (
+  id SERIAL PRIMARY KEY,
+  nome TEXT NOT NULL,
+  categoria TEXT NOT NULL DEFAULT 'Outros',
+  tipo TEXT NOT NULL CHECK (tipo IN ('certo','varia')),
+  repete TEXT CHECK (repete IN ('uma_vez','mes','trimestre','semestre','ano')), -- só no "certo"
+  valor NUMERIC(10,2),                 -- só no "certo": quanto custa cada pagamento
+  estimativa NUMERIC(10,2),            -- só no "varia": mais ou menos quanto dá (para a previsão do mês)
+  estimativa_por TEXT NOT NULL DEFAULT 'mes' CHECK (estimativa_por IN ('mes','dia')),
+  pago_por TEXT NOT NULL,              -- quem costuma pagar: 'equipe' (conta da equipe) ou o nome do sócio
+  inicio DATE NOT NULL,                -- "certo": 1º pagamento; "varia": quando começou
+  gerar_desde DATE,                    -- depois de reabrir: não lança os pagamentos do tempo em que ficou encerrado
+  nota TEXT,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  criado_por TEXT,
+  encerrado_em DATE,
+  encerrado_por TEXT,
+  excluido_em TIMESTAMPTZ,
+  excluido_por TEXT
+);
+CREATE TABLE IF NOT EXISTS gasto_pagamentos (
+  id SERIAL PRIMARY KEY,
+  gasto_id INT NOT NULL REFERENCES gastos(id) ON DELETE CASCADE,
+  data DATE NOT NULL,
+  valor NUMERIC(10,2) NOT NULL,
+  meses INT NOT NULL DEFAULT 1,        -- quantos meses este pagamento cobre (anual = 12)
+  pago_por TEXT NOT NULL,
+  nota TEXT,
+  parcela DATE,                        -- lançado sozinho: a data prevista (não lança duas vezes a mesma)
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  criado_por TEXT,
+  removido_em TIMESTAMPTZ,
+  removido_por TEXT,
+  UNIQUE (gasto_id, parcela)
+);
+-- Divisão da sobra: a parte do Miguel (%), valendo do mês "desde" em diante; o resto é do Lucas. Sem nenhuma linha = metade para cada
+CREATE TABLE IF NOT EXISTS divisoes (
+  desde TEXT PRIMARY KEY,
+  miguel NUMERIC(5,2) NOT NULL CHECK (miguel BETWEEN 0 AND 100),
+  por TEXT,
+  em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- true = gasto anual entra um pedaço em cada mês; false = entra inteiro no mês em que foi pago
+ALTER TABLE regras ADD COLUMN IF NOT EXISTS gasto_repartir BOOLEAN NOT NULL DEFAULT true;
 `;
 
 /* Proteção: o controle precisa de um banco SÓ dele. Se achar as tabelas do sistema de um restaurante

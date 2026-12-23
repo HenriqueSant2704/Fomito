@@ -65,6 +65,19 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 - Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
 - O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
 
+## Gastos e sobra (23/12)
+
+Tela para saber quanto custa manter o Fomito e quanto sobra para o Miguel e para o Lucas em cada mês.
+
+- **Valor certo** (ex.: domínio, R$ 40 por ano): todo mês, a cada 3 ou 6 meses, todo ano ou uma vez só. Os pagamentos entram sozinhos na data. Mudar o valor vale para os próximos; os que já entraram se corrigem um por um.
+- **Valor que varia** (ex.: Neon, Render): vocês anotam cada cobrança em "Anotar valor". Mês que acabou sem valor aparece em "Falta anotar" (se não cobraram nada, anote 0). "Costuma dar" só serve para a previsão do mês.
+- **Entrou** = mensalidades pagas, no mês em que o dinheiro caiu (data do pagamento), não no mês da fatura.
+- **Gasto anual**: conta 1/12 em cada mês (padrão) ou inteiro no mês em que foi pago. Muda em "Mudar a divisão" e vale para todos os meses.
+- **Divisão**: metade para cada (padrão). A divisão nova vale do mês escolhido em diante. Quem pagou um gasto do bolso recebe esse valor de volta, além da parte dele.
+- **Encerrar** para de contar e guarda o que já foi pago. **Excluir** tira o gasto de todos os meses (fica guardado no banco, com quem excluiu).
+
+As contas ficam em `src/gastos.js` (em centavos, sem ler o banco na função `calcular`), as gravações em `src/gastos-api.js` e a tela em `public/gastos.js`. Os restaurantes não recebem nada disso.
+
 ## Hospedagem
 
 Desde 22/12/2026 fica no Oracle (serviço `fomito@financeiro`, na máquina fomito-sistema) e se atualiza sozinho quando a `sistema-real` muda: ver `oracle/LEIA.md`. O do Render está pausado; os passos abaixo ficam para referência.
