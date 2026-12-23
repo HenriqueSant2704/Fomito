@@ -35,13 +35,13 @@ Cada restaurante tem usuário (`fomito-<nome>`), pasta, `.env` e banco só dele:
 
 Montar sem a loja usar (ensaio):
 1. fomito-sistema: `sudo fomito-restaurante preparar <nome>`. Mostra a linha `SCRAM-SHA-256...` (não serve para entrar no banco).
-2. fomito-banco: colar `copiar-banco.sh` com `@@MODO@@` = `ensaio`, `@@NOME@@`, `@@LOJA@@` = parte do nome da loja, `@@ANTIGO@@` = endereço antigo e `@@VERIF@@` = a linha do passo 1. No Neon ele só lê. A sessão do WhatsApp e os aparelhos das notificações ficam de fora.
+2. fomito-banco: colar `copiar-banco.sh` com `@@MODO@@` = `ensaio`, `@@NOME@@`, `@@LOJA@@` = parte do nome da loja e `@@ANTIGO@@` = endereço antigo. Ele pede a linha do passo 1 e o DATABASE_URL. No Neon ele só lê. A sessão do WhatsApp e os aparelhos das notificações ficam de fora.
 3. fomito-sistema: `sudo fomito-restaurante ligar <nome> <endereço>`. No ensaio, WhatsApp e notificações são simulados: nada chega aos clientes. A Mensalidade não aparece.
 
 Dia da troca, com a loja fechada:
 1. Render: criar a variável `MUDOU_PARA=https://<endereço>` (precisa da versão da `main` com `src/mudou.js`). O servidor antigo solta o banco e o WhatsApp e só leva para o endereço novo, inclusive o QR das mesas.
 2. fomito-sistema: `sudo fomito-restaurante parar <nome>`.
-3. fomito-banco: `copiar-banco.sh` com `@@MODO@@` = `valer` (sem `@@VERIF@@`). Recusa se o endereço antigo ainda não leva ao novo. Apaga a cópia do ensaio e marca o banco como valendo: depois disso ele não aceita outra cópia por cima.
+3. fomito-banco: `copiar-banco.sh` com `@@MODO@@` = `valer`. Recusa se o endereço antigo ainda não leva ao novo. Apaga a cópia do ensaio e marca o banco como valendo: depois disso ele não aceita outra cópia por cima.
 4. fomito-sistema: `sudo fomito-restaurante valer <nome>`. Pede o `CONTROLE_CHAVE` do Render.
 
 Depois da troca, todos entram de novo com a mesma senha e ligam de novo as notificações, porque o endereço mudou.
