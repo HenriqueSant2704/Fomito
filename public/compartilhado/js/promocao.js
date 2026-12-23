@@ -20,6 +20,8 @@
 
   const centavos = (v) => Math.round(Number(v) * 100);
   const tamanhosDo = (p) => (Array.isArray(p?.tamanhos) ? p.tamanhos : []);
+  /** Os que dá para pedir agora: tamanho em falta (esgotado, 23/12) fica de fora; todos em falta = a lista inteira */
+  const disponiveis = (p) => { const tem = tamanhosDo(p).filter((t) => !t.esgotado); return tem.length ? tem : tamanhosDo(p); };
   /** Campo de preço promocional preenchido? (vazio, null e undefined = sem promoção naquele tamanho) */
   const preenchido = (v) => v !== undefined && v !== null && String(v).trim() !== "";
   /** O preço promocional vale: número maior que zero e menor que o normal (comparado em centavos) */
@@ -27,9 +29,9 @@
 
   /** O tamanho do item: o escolhido, ou o único que existe (igual ao Fomito.tamanhoDo e ao montarItem) */
   function tamanhoDo(p, tam) {
-    const lista = tamanhosDo(p);
+    const lista = disponiveis(p);
     if (tam && typeof tam === "object") return tam;
-    return lista.find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
+    return tamanhosDo(p).find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
   }
 
   /** Preço promocional de UMA unidade (no tamanho, quando o produto tem), ou null quando não está em promoção */
@@ -51,10 +53,10 @@
   /** O preço que vale agora: o promocional, quando ligado e válido; senão o normal */
   const preco = (p, tam = null) => precoPromo(p, tam) ?? precoNormal(p, tam);
 
-  /** Está em promoção: ligada e com pelo menos um preço promocional válido (num tamanho, quando tem tamanhos) */
+  /** Está em promoção: ligada e com pelo menos um preço promocional válido (num tamanho que dá para pedir, quando tem tamanhos) */
   function emPromocao(p) {
     if (!p || p.promo !== true) return false;
-    const lista = tamanhosDo(p);
+    const lista = disponiveis(p);
     return lista.length ? lista.some((t) => precoPromo(p, t) !== null) : precoPromo(p) !== null;
   }
 

@@ -298,7 +298,7 @@ function conferirSacola(linhas) {
   if (!sairam.length) return;
   const p = dados.produtos.find((x) => x.id === sairam[0].id);
   /* O nome com o tamanho só se o tamanho ainda existe (com um tamanho só, nomeComTamanho trocaria pelo que sobrou) */
-  const nome = p && (Fomito.tamanhosDo(p).some((t) => String(t.id) === String(sairam[0].tam)) ? Fomito.nomeComTamanho(p, sairam[0].tam) : p.nome);
+  const nome = p && (Fomito.todosTamanhosDo(p).some((t) => String(t.id) === String(sairam[0].tam)) ? Fomito.nomeComTamanho(p, sairam[0].tam) : p.nome);
   toast(sairam.length === 1 && p ? `${nome} saiu da sacola porque mudou no cardápio.`
     : `${sairam.length === 1 ? "Um item saiu" : `${sairam.length} itens saíram`} da sacola porque ${sairam.length === 1 ? "mudou" : "mudaram"} no cardápio.`, "info");
 }
@@ -341,7 +341,7 @@ function escolhaDoItem(p, item = null) {
     sem: (item?.sem || []).filter((x) => podeTirar.includes(x) && !semObs.includes(x)), // sem: tocou para tirar
     semObs, // semObs: escreveu "sem X" na observação
     incluso: Fomito.opcoesEscolha(p).some((o) => o.id === Number(item?.escolha)) ? Number(item.escolha) : null,
-    tam: Fomito.tamanhoDo(p, item?.tam)?.id || null, // um tamanho só: já vem escolhido
+    tam: Fomito.tamanhosDo(p).includes(Fomito.tamanhoDo(p, item?.tam)) ? Fomito.tamanhoDo(p, item?.tam).id : null, // um tamanho só: já vem escolhido; em falta: escolher outro
   };
 }
 /** A linha da sacola montada pela janela do produto */

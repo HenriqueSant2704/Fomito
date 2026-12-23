@@ -505,8 +505,8 @@ function abrirLancamento(mesa) {
     const add = e.target.closest("[data-adicionar]");
     if (add) {
       const id = Number(add.dataset.adicionar);
-      const tam = add.dataset.tam || null; // botão do tamanho (ex.: suco 300 ml)
       const p = Fomito.produto(id);
+      const tam = add.dataset.tam || Fomito.tamanhoQueSobrou(p); // botão do tamanho (ex.: suco 300 ml)
       if (Fomito.temEscolha(p) || (!tam && Fomito.escolheTamanho(p))) return personalizar({ id, tam }); // ex.: jantinha: escolher o espeto
       novaLinha({ id, qtd: 1, ...(tam ? { tam } : {}) });
       render();

@@ -21,8 +21,11 @@ function ouvinte(tipo) {
 test('painel: disponivelDaCategoria liga e desliga só os produtos da categoria', () => {
   const m = codigo.match(/function disponivelDaCategoria\([\s\S]*?\r?\n\}/);
   assert.ok(m, 'disponivelDaCategoria está em cardapio.js');
-  const tela = {};
-  vm.runInNewContext(m[0], tela);
+  /* mudarDisponivel (23/12): todos os tamanhos em falta voltam junto com o produto; um só em falta continua em falta */
+  const um = codigo.match(/function mudarDisponivel\([\s\S]*?\r?\n\}/);
+  assert.ok(um, 'mudarDisponivel está em cardapio.js');
+  const tela = { Fomito: { semTamanhoDisponivel: (p) => !!p.tamanhos?.length && p.tamanhos.every((t) => t.esgotado) } };
+  vm.runInNewContext(`${um[0]}\n${m[0]}`, tela);
   const ps = [
     { id: 1, cat: 'beb' }, { id: 2, cat: 'beb', esgotado: false }, { id: 3, cat: 'lan' }, { id: 4, cat: 'beb', esgotado: true },
   ];
@@ -30,6 +33,9 @@ test('painel: disponivelDaCategoria liga e desliga só os produtos da categoria'
   assert.deepEqual(ps.map((p) => !!p.esgotado), [true, true, false, true], 'indisponíveis: só as bebidas ficam esgotadas');
   assert.equal(tela.disponivelDaCategoria(ps, 'beb', true), 3);
   assert.deepEqual(ps.map((p) => !!p.esgotado), [false, false, false, false], 'disponíveis: as bebidas voltam');
+  const tams = [{ id: 5, cat: 'refri', esgotado: true, tamanhos: [{ id: 't1', esgotado: true }, { id: 't2', esgotado: true }] }, { id: 6, cat: 'refri', tamanhos: [{ id: 't1' }, { id: 't2', esgotado: true }] }];
+  tela.disponivelDaCategoria(tams, 'refri', true);
+  assert.deepEqual(tams.map((p) => p.tamanhos.map((t) => !!t.esgotado)), [[false, false], [false, true]]);
   assert.equal(tela.disponivelDaCategoria(ps, 'nada', false), 0, 'categoria sem produtos: nada muda');
   assert.deepEqual(ps.map((p) => !!p.esgotado), [false, false, false, false]);
 });
