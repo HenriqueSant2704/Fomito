@@ -13,6 +13,11 @@ Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, se
 - Marca: o Controle usa a da neorq; o cliente do Fomito continua vendo a do Fomito.
 - O banco só ganhou tabelas e colunas: a versão anterior do código continua funcionando com ele.
 
+## As telas (visual roxo, 24/12)
+
+Quatro partes no menu: **Início** (`public/inicio.js`: a sobra do mês, o caminho do dinheiro e o que precisa de vocês), **Clientes**, **Cobrança** (quadro do mês, comprovantes e lembretes) e **Dinheiro** (`public/gastos.js`). Sistemas e Regras ficam embaixo. `Ctrl K` abre a busca (`public/busca.js`).
+O mês escolhido no Início é o mesmo do Dinheiro. O fundo roxo ("palco") e a folha clara são montados no `render()` de `public/app.js`; as cores ficam no começo de `public/estilo.css`. Os movimentos só acontecem ao trocar de tela ou de mês e param para quem pediu menos movimento no aparelho.
+
 ## Como ele se liga aos restaurantes
 
 1. Ao cadastrar um restaurante aqui, o controle gera uma **chave** só dele (aparece uma vez).
@@ -75,7 +80,7 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 - Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
 - O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
 
-## Ganhos e gastos (23/12, com ganhos e investimentos desde 24/12)
+## Dinheiro (23/12, com ganhos e investimentos desde 24/12)
 
 Tela para saber quanto entra, quanto sai e quanto sobra para o Miguel e para o Lucas em cada mês.
 

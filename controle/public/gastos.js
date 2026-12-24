@@ -1,10 +1,11 @@
-/* Tela "Ganhos e gastos": tudo que entra e sai da neorq, de todos os sistemas, quanto sobra no mês e a parte de cada um.
+/* Tela "Dinheiro": tudo que entra e sai da neorq, de todos os sistemas, quanto sobra no mês e a parte de cada um.
    As contas vêm prontas do servidor (D.dinheiro, feitas em src/gastos.js); aqui só mostra e grava.
    O app.js chama telaGastos(...) e passa as ferramentas dele (janelas, painel lateral, avisos...). */
 window.telaGastos = (C) => {
   const { $, esc, brl, br, svg, seg, nomeRef, mesDeAno, curtoRef, proxRef, nomeS, acharR, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
   const M = () => C.dados().dinheiro, hoje = () => C.dados().hoje, refHoje = () => hoje().slice(0, 7);
   let mes = null; // mês aberto na tela (null = o de agora)
+  let aba = 'lanc'; // parte aberta: lanc (lançamentos), contas (a pagar e fixos), socios ou meses
   let tipo = 'tudo', sis = 'todos'; // filtros da lista; sis: 'todos', 'geral' (da neorq) ou o número do sistema
 
   const REPETE = { mes: ['Todo mês', 'por mês', 1], ano: ['Todo ano', 'por ano', 12], semestre: ['A cada 6 meses', 'a cada 6 meses', 6], trimestre: ['A cada 3 meses', 'a cada 3 meses', 3], uma_vez: ['Uma vez só', 'uma vez só', 1] };
@@ -40,20 +41,22 @@ window.telaGastos = (C) => {
   const faltas = () => M().meses.flatMap((x) => x.falta.map((id) => ({ ref: x.ref, g: acharG(id) }))).reverse();
 
   function tela() {
-    const d = M(), m = mesAberto(), k = d.meses.indexOf(m), agora = m.ref === refHoje(), pv = m.previsao, ls = lista(m), fs = faltas();
+    const d = M(), m = mesAberto(), agora = m.ref === refHoje(), pv = m.previsao, ls = lista(m), fs = faltas();
     const s = sis === 'todos' ? { entrou: m.entrou, manter: m.manter, investido: m.investido, resultado: m.sobra } : m.sistemas.find((x) => (x.sistema_id ?? 'geral') === (sis === 'geral' ? 'geral' : +sis)) || { entrou: 0, manter: 0, investido: 0, resultado: 0 };
-    const nav = `<div class="mes-nav"><button data-gmes="${k > 0 ? d.meses[k - 1].ref : ''}" ${k > 0 ? '' : 'disabled'} aria-label="Mês anterior">${svg('volta')}</button><b>${mesDeAno(m.ref)}</b><button data-gmes="${agora ? '' : d.meses[k + 1].ref}" ${agora ? 'disabled' : ''} aria-label="Próximo mês">${svg('seta')}</button></div>`;
-
     const aviso = fs.length ? `<div class="faixa mel">${svg('alerta')}<div><b>Falta anotar ${fs.length === 1 ? 'um valor' : fs.length + ' valores'}</b>Sem isso, a sobra do mês aparece maior do que é.</div>
       <div class="faixa__b">${fs.slice(0, 4).map((f) => `<button class="btn peq" data-ganotar="${f.g.id}" data-ref="${f.ref}">${esc(f.g.nome)}, ${curtoRef(f.ref).toLowerCase()}/${f.ref.slice(2, 4)}</button>`).join('')}${fs.length > 4 ? `<span>e mais ${fs.length - 4}</span>` : ''}</div></div>` : '';
 
-    const conta = `<section class="cartao"><div class="eq"><div><span>Ganhos</span><b>${brl(s.entrou)}</b></div><i>−</i><div><span>Gastos</span><b>${brl(s.manter)}</b></div><i>−</i><div><span>Investimentos</span><b>${brl(s.investido)}</b></div><i>=</i><div class="fim"><span>${sis === 'todos' ? 'Sobrou' : 'Resultado'}</span><b class="${s.resultado < 0 ? 'neg' : ''}">${brl(s.resultado)}</b></div></div>
-      ${agora && sis === 'todos' && (pv.receber || pv.gastos) ? `<p class="eq__pe">Até o fim do mês deve sobrar <b>${brl(pv.sobra)}</b>: ${pv.receber ? `ainda vai entrar ${brl(pv.receber)}` : 'não falta entrar nada'}${pv.gastos ? ` e ainda vêm uns ${brl(pv.gastos)} de gastos` : ''}.</p>` : ''}</section>`;
+    /* a conta do mês, no fundo roxo: tocar em Ganhos, Gastos ou Investimentos já filtra a lista */
+    const pedaco = (nome, v, t) => `<button data-irtipo="${t}"><span>${nome}</span><b class="num">${brl(v)}</b></button>`;
+    const palco = `<div class="eq">${pedaco('Ganhos', s.entrou, 'ganho')}<i>−</i>${pedaco('Gastos', s.manter, 'gasto')}<i>−</i>${pedaco('Investimentos', s.investido, 'investimento')}<i>=</i>
+      <div class="fim"><span>${sis === 'todos' ? (s.resultado < 0 ? 'Faltou' : 'Sobrou') : `Resultado, ${esc(nomeSis())}`}</span><b class="num" data-conta="${sis === 'todos' ? Math.abs(s.resultado) : s.resultado}">${brl(sis === 'todos' ? Math.abs(s.resultado) : s.resultado)}</b></div></div>
+      ${agora && sis === 'todos' && (pv.receber || pv.gastos) ? `<p class="eq__pe">Até o fim do mês deve sobrar <b>${brl(pv.sobra)}</b>: ${pv.receber ? `ainda vai entrar ${brl(pv.receber)}` : 'não falta entrar nada'}${pv.gastos ? ` e ainda vêm uns ${brl(pv.gastos)} de gastos` : ''}.</p>` : ''}
+      ${C.faixaMeses(m.ref)}`;
 
     const linha = (l) => `<tr class="clic" tabindex="0" ${l.fatura_id ? `data-fat="${l.fatura_id}"` : l.ganho_id ? `data-gganho="${l.ganho_id}"` : `data-gver="${l.gasto_id}"`}><td class="num suave" style="text-align:left">${br(l.data).slice(0, 5)}</td>
       <td class="t1"><b>${esc(descricao(l))}</b>${l.tipo !== 'ganho' && !l.pago ? ' <span class="tag manual">a pagar</span>' : ''}${l.parte ? ` <span class="tag">parte de ${l.parte} meses</span>` : ''}<small class="so-cel">${br(l.data).slice(0, 5)}, ${TIPOS[l.tipo][0].toLowerCase()}, ${esc(nomeS(l.sistema_id))}</small></td>
       <td>${selTipo(l.tipo)}</td><td>${esc(nomeS(l.sistema_id))}</td><td class="suave">${l.quem ? esc(l.quem === 'equipe' ? 'Conta da equipe' : l.quem) : ''}</td><td class="num t2"><b>${brl(l.tipo === 'ganho' ? l.valor : -l.valor)}</b></td></tr>`;
-    const tabela = `<div class="ferr mt">${seg([['tudo', 'Tudo'], ['ganho', 'Ganhos'], ['gasto', 'Gastos'], ['investimento', 'Investimentos']], tipo, 'gtipo', 'Tipo')}${seg([['todos', 'Todos os sistemas'], ...C.dados().sistemas.map((x) => [x.id, x.nome]), ['geral', 'neorq']], sis, 'gsis', 'Sistema')}</div>
+    const tabela = `<div class="ferr">${seg([['tudo', 'Tudo'], ['ganho', 'Ganhos'], ['gasto', 'Gastos'], ['investimento', 'Investimentos']], tipo, 'gtipo', 'Tipo')}${seg([['todos', 'Todos os sistemas'], ...C.dados().sistemas.map((x) => [x.id, x.nome]), ['geral', 'neorq']], sis, 'gsis', 'Sistema')}</div>
       <section class="cartao"><table class="stack"><thead><tr><th>Dia</th><th>Descrição</th><th>Tipo</th><th>Sistema</th><th>Quem pagou</th><th class="num">Valor</th></tr></thead><tbody>${ls.map(linha).join('') || `<tr><td colspan="6" class="vazio">${m.lancamentos.length ? 'Nada com esse filtro neste mês.' : 'Nada entrou nem saiu neste mês.'}</td></tr>`}</tbody></table></section>`;
 
     const abertas = d.gastos.flatMap((g) => g.pagamentos.filter(devendo).map((p) => ({ g, p }))).sort((a, b) => (a.p.data < b.p.data ? -1 : 1));
@@ -62,9 +65,10 @@ window.telaGastos = (C) => {
         <div class="acao__info"><b>${esc(g.nome)}</b><span>Cobrado em ${br(p.data).slice(0, 5)}, ${esc(quem(p.pago_por))}</span></div><b class="num">${brl(p.valor)}</b>
         <button class="btn peq" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button></div>`).join('')}</section>` : '';
 
-    const parte = (p) => `<div class="parte"><div class="g"><span>${p.nome} <small class="suave">${pc(p.pc)}</small></span><b class="num${neg(p.lucro)}">${brl(p.lucro)}</b></div>${p.bolso ? `<div class="s"><span>Pagou do bolso, recebe de volta</span><span class="num">${brl(p.bolso)}</span></div>` : ''}${p.bolso || p.recebe < 0 ? `<div class="s"><span>${p.recebe < 0 ? 'Precisa pôr' : 'Recebe ao todo'}</span><b class="num">${brl(Math.abs(p.recebe))}</b></div>` : ''}</div>`;
-    const partes = `<section class="cartao secao"><div class="secao__cab"><h2>Parte de cada sócio</h2><div class="dir"><button class="btn peq" id="gDividir">Mudar a divisão</button></div></div>${m.partes.map(parte).join('')}
-      <p class="fraco" style="margin-top:6px">Sobre o que sobrou na empresa toda em ${mesDeAno(m.ref).toLowerCase()}.</p></section>`;
+    const parte = (p, i) => `<section class="socio s${i}"><header><span class="socio__i">${esc(p.nome[0])}</span><h2>${esc(p.nome)}</h2><small>fica com ${pc(p.pc)}</small></header>
+      <strong class="num">${brl(p.lucro)}</strong><p>Parte da sobra de ${mesDeAno(m.ref).toLowerCase()}</p>
+      <dl><div><dt>Pagou do bolso</dt><dd class="num">${brl(p.bolso)}</dd></div><div class="t"><dt>${p.recebe < 0 ? 'Precisa pôr' : 'Recebe ao todo'}</dt><dd class="num">${brl(Math.abs(p.recebe))}</dd></div></dl></section>`;
+    const partes = `<div class="ferr"><p class="suave">A sobra é da empresa toda, de todos os sistemas. Quem pagou algo do bolso recebe de volta.</p><button class="btn peq" id="gDividir">Mudar a divisão</button></div><div class="socios">${m.partes.map(parte).join('')}</div>`;
 
     const doMes = Object.fromEntries(m.itens.map((x) => [x.gasto_id, x.valor]));
     const linhaG = (g) => {
@@ -78,14 +82,16 @@ window.telaGastos = (C) => {
     const cadastrados = `<section class="cartao secao"><div class="secao__cab"><h2>Gastos que voltam todo mês ou todo ano</h2></div>${fixos.map(linhaG).join('') || '<p class="suave">Nenhum ainda. Exemplo: o domínio, R$ 40 por ano, ou o servidor, que muda todo mês.</p>'}</section>`;
 
     const cel = (v) => `<td class="num${neg(v)}">${brl(v)}</td>`;
-    const meses = `<section class="cartao lista mt"><div class="secao__cab"><h2>Mês a mês</h2><span class="fraco">a empresa toda</span></div>
+    const meses = `<section class="cartao lista"><div class="secao__cab"><h2>Mês a mês</h2><span class="fraco">a empresa toda</span></div>
       <table class="stack"><thead><tr><th>Mês</th><th class="num">Ganhos</th><th class="num">Gastos</th><th class="num">Investimentos</th><th class="num">Miguel</th><th class="num">Lucas</th><th class="num">Sobrou</th></tr></thead><tbody>
       ${[...d.meses].reverse().map((x) => `<tr class="clic${x === m ? ' sel' : ''}" data-gmes="${x.ref}" tabindex="0"><td class="t1"><b>${nomeRef(x.ref)}</b>${x.ref === refHoje() ? ' <span class="tag">até agora</span>' : ''}${x.falta.length ? ' <span class="tag manual">falta anotar</span>' : ''}<small class="so-cel">Entrou ${brl(x.entrou)}, saiu ${brl(x.gasto)}</small></td>${cel(x.entrou)}${cel(x.manter)}${cel(x.investido)}${x.partes.map((p) => cel(p.lucro)).join('')}<td class="num t2${neg(x.sobra)}"><b>${brl(x.sobra)}</b></td></tr>`).join('')}
       <tr class="total"><td class="t1">Total desde o começo</td>${cel(d.total.entrou)}${cel(d.total.manter)}${cel(d.total.investido)}${d.total.partes.map((p) => cel(p.lucro)).join('')}<td class="num t2${neg(d.total.sobra)}">${brl(d.total.sobra)}</td></tr></tbody></table></section>`;
 
+    const abas = [['lanc', 'Lançamentos', ls.length], ['contas', 'A pagar e fixos', abertas.length], ['socios', 'Miguel e Lucas'], ['meses', 'Mês a mês']];
     return {
-      tit: 'Ganhos e gastos', sub: nav, dir: `<button class="btn so-pc" id="gPlanilha" ${ls.length ? '' : 'disabled'}>${svg('baixar')}Baixar planilha</button><button class="btn pri" data-lancarnovo>${svg('mais')}Lançar</button>`,
-      corpo: `${aviso}${conta}${tabela}<div class="grade g2m mt"><div class="grade">${aPagar}${cadastrados}</div><div class="grade">${partes}</div></div>${meses}`,
+      tit: 'Dinheiro', dir: `<button class="btn so-pc" id="gPlanilha" ${ls.length ? '' : 'disabled'}>${svg('baixar')}Planilha</button><button class="btn pri" data-lancarnovo>${svg('mais')}Lançar</button>`, palco,
+      corpo: `${aviso}<div class="abas" role="tablist">${abas.map(([k, n, q]) => `<button class="aba${aba === k ? ' ativo' : ''}" role="tab" aria-selected="${aba === k}" data-gaba="${k}">${n}${q ? `<span>${q}</span>` : ''}</button>`).join('')}</div>
+      ${{ lanc: tabela, contas: `<div class="grade ${aPagar ? 'g2i' : ''}">${aPagar}${cadastrados}</div>`, socios: partes, meses }[aba]}`,
     };
   }
 
@@ -291,6 +297,9 @@ window.telaGastos = (C) => {
     '[data-gpag]': (b) => formPagamento(null, b.dataset.gpag),
     '#gPlanilha': planilha,
     '[data-gtipo]': (b) => { tipo = b.dataset.gtipo; render(); },
+    '[data-gaba]': (b) => { aba = b.dataset.gaba; render(); },
+    /* vem do Início e da conta do mês: abre a parte certa, já filtrada */
+    '[data-irtipo]': (b) => { const t = b.dataset.irtipo; if (t === 'socios' || t === 'contas') aba = t; else { aba = 'lanc'; tipo = t; } if (C.rota() === 'gastos') render(); else { sis = 'todos'; C.ir('gastos'); } },
     '[data-gsis]': (b) => { sis = b.dataset.gsis; render(); },
     '[data-gganho]': (b) => formGanho(b.dataset.gganho),
     '[data-glancar]': (b) => { const q = b.dataset.glancar; if (q === 'ganho') formGanho(); else if (q === 'fatura') C.lancarFatura(); else formGasto('certo', null, q === 'investimento'); },
@@ -389,5 +398,5 @@ window.telaGastos = (C) => {
     if (['gRepete', 'gInicio', 'gEstPor'].includes(e.target.id)) previa();
   });
 
-  return { tela, abrirGasto, faltas, escolherLancamento, filtrar: (s) => { sis = s; tipo = 'tudo'; mes = null; } };
+  return { tela, abrirGasto, faltas, mesAberto, escolherLancamento, filtrar: (s) => { sis = s; tipo = 'tudo'; aba = 'lanc'; } };
 };
