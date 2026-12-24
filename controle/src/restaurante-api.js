@@ -1,4 +1,4 @@
-/* O que o sistema de cada restaurante pode pedir ao controle.
+/* O que o sistema de cada cliente (restaurante do Fomito ou de outro sistema da neorq) pode pedir ao controle.
    Ele se identifica com a chave secreta dele (cabeçalho "Authorization: Bearer <chave>")
    e só enxerga as próprias faturas. Combinado com a página Mensalidade do painel. */
 const crypto = require('crypto');
@@ -14,9 +14,9 @@ const ASSINATURA = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50,
 const confere = (buf, tipo) => ASSINATURA[tipo].every((b, i) => buf[i] === b);
 
 const hashDaChave = (chave) => crypto.createHash('sha256').update(String(chave)).digest('hex');
-/** Chave nova: "fmt_" + 48 letras/números. Só é mostrada uma vez; no banco fica só o hash. */
-function novaChave() {
-  const chave = 'fmt_' + crypto.randomBytes(24).toString('hex');
+/** Chave nova: "fmt_" (Fomito) ou "nrq_" (outros sistemas) + 48 letras/números. Só é mostrada uma vez; no banco fica só o hash. */
+function novaChave(codigo = 'fomito') {
+  const chave = (codigo === 'fomito' ? 'fmt_' : 'nrq_') + crypto.randomBytes(24).toString('hex');
   return { chave, hash: hashDaChave(chave), fim: chave.slice(-4) };
 }
 
@@ -25,7 +25,7 @@ r.use(async (req, res, next) => {
   try {
     const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
     if (!m) return res.status(401).json({ erro: 'Chave do restaurante não enviada.' });
-    const { rows } = await db.query('SELECT * FROM restaurantes WHERE chave_hash = $1', [hashDaChave(m[1])]);
+    const { rows } = await db.query('SELECT r.*, s.nome AS sistema, s.prefixo FROM restaurantes r JOIN sistemas s ON s.id = r.sistema_id WHERE r.chave_hash = $1', [hashDaChave(m[1])]);
     if (!rows[0]) return res.status(401).json({ erro: 'Chave do restaurante inválida.' });
     req.restaurante = rows[0];
     next();
@@ -49,12 +49,12 @@ r.get('/mensalidade', async (req, res, next) => {
       /* Cancelado (17/12): o painel do restaurante mostra "Cancelado" no campinho; vencidas que ficaram continuam para pagar */
       restaurante: { nome: rest.nome, cancelado: !rest.ativo, cancelado_em: rest.ativo ? null : rest.cancelado_em },
       plano: {
-        nome: 'Fomito', valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: regras.diaDo(rest, rg),
+        nome: rest.sistema, valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: regras.diaDo(rest, rg),
         promocao: naPromo ? { valor: rest.promo_valor, meses: rest.promo_meses, ate: fim, valor_depois: rest.valor } : null,
         dias_fatura: rg.dias_fatura, dias_aviso: rg.dias_aviso, cliente_desde: rest.inicio,
       },
       pix: { tipo: rg.pix_tipo, chave: rg.pix_chave, nome: rg.pix_nome },
-      faturas: rows.map(regras.faturaParaRestaurante),
+      faturas: rows.map((f) => regras.faturaParaRestaurante(f, rest.prefixo)),
     });
   } catch (e) { next(e); }
 });
@@ -81,7 +81,7 @@ r.post('/faturas/:id/comprovante', express.json({ limit: '12mb' }), async (req, 
        RETURNING ${COLUNAS}`,
       [Number(req.params.id) || 0, req.restaurante.id, arquivo, String(nome || 'comprovante').slice(0, 120), tipo,
         data, observacao ? String(observacao).slice(0, 500) : null]);
-    if (rows[0]) return res.json(regras.faturaParaRestaurante(rows[0]));
+    if (rows[0]) return res.json(regras.faturaParaRestaurante(rows[0], req.restaurante.prefixo));
     const { rows: ex } = await db.query(`SELECT estado FROM faturas WHERE id = $1 AND restaurante_id = $2 AND estado <> 'cancelada'`,
       [Number(req.params.id) || 0, req.restaurante.id]);
     if (!ex[0]) return res.status(404).json({ erro: 'Fatura não encontrada.' });

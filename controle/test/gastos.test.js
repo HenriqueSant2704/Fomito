@@ -24,7 +24,7 @@ async function req(caminho, corpo, metodo) {
 const dinheiro = async () => (await req('/tudo')).json.dinheiro;
 
 before(async () => {
-  await db.query('DROP TABLE IF EXISTS gasto_pagamentos, gastos, divisoes, lembretes, recusas, faturas, restaurantes, regras, usuarios CASCADE');
+  await db.query('DROP TABLE IF EXISTS ganhos, sistemas, gasto_pagamentos, gastos, divisoes, lembretes, recusas, faturas, restaurantes, regras, usuarios CASCADE');
   srv = await ligar(0);
   B = 'http://localhost:' + srv.address().port;
 });

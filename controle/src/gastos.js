@@ -1,4 +1,5 @@
-/* Gastos e sobra: o que custa manter o Fomito, quanto sobra em cada mês e a parte de cada sócio.
+/* Ganhos, gastos e investimentos de todos os sistemas da neorq: quanto sobra em cada mês e a parte de cada sócio.
+   Mensalidades pagas e ganhos avulsos entram; gastos (manter) e investimentos (crescer) saem. A sobra é uma só, da empresa inteira.
    As contas são feitas em centavos inteiros, para a soma das partes sempre bater com o total. */
 const db = require('./banco');
 
@@ -76,36 +77,51 @@ function dividir(sobra, pc, bolso) {
 const partesEmReais = (ps) => ps.map((p) => ({ ...p, lucro: real(p.lucro), bolso: real(p.bolso), recebe: real(p.recebe) }));
 
 /** A conta de cada mês. Só faz conta (não lê o banco), para dar para testar com qualquer data.
- *  faturas: { referencia, vencimento, valor, situacao, data_pagamento, confirmado_em, restaurante } */
-function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir }) {
+ *  faturas: { referencia, vencimento, valor, situacao, data_pagamento, confirmado_em, restaurante, sistema_id }
+ *  ganhos (avulsos): { id, data, descricao, valor, sistema_id } */
+function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir, ganhos = [] }) {
   const atual = mesDe(hoje);
   const doGasto = (id) => pagamentos.filter((p) => p.gasto_id === id);
   const pagas = faturas.filter((f) => f.situacao === 'paga' && f.data_pagamento).map((f) => ({ ...f, mes: mesDe(f.data_pagamento) }));
 
-  let ref = [atual, ...pagamentos.map((p) => mesDe(p.data)), ...pagas.map((f) => f.mes)].sort()[0];
+  let ref = [atual, ...pagamentos.map((p) => mesDe(p.data)), ...pagas.map((f) => f.mes), ...ganhos.map((g) => mesDe(g.data))].sort()[0];
   const limite = somaMeses(atual, -119); // no máximo 10 anos de tabela
   if (ref < limite) ref = limite;
   const partidos = pagamentos.map((p) => ({ p, em: pedacos(p, repartir) }));
 
+  const porId = Object.fromEntries(gastos.map((g) => [g.id, g]));
   const meses = [];
   for (; ref <= atual; ref = somaMeses(ref, 1)) {
     const entradas = pagas.filter((f) => f.mes === ref);
-    const entrou = entradas.reduce((s, f) => s + cent(f.valor), 0);
+    const avulsos = ganhos.filter((g) => mesDe(g.data) === ref);
+    const mensalidades = entradas.reduce((s, f) => s + cent(f.valor), 0), entrou = mensalidades + avulsos.reduce((s, g) => s + cent(g.valor), 0);
     const itens = {}, bolso = {}, tipos = { certo: 0, varia: 0 };
+    /* resultado de cada sistema ("geral" = da neorq) e a lista do mês, linha por linha */
+    const sis = {}, lanc = [];
+    const no = (id) => (sis[id ?? 'geral'] ||= { sistema_id: id ?? null, entrou: 0, manter: 0, investido: 0 });
+    for (const f of entradas) { no(f.sistema_id).entrou += cent(f.valor); lanc.push({ tipo: 'ganho', data: f.data_pagamento, descricao: f.restaurante, referencia: f.referencia, sistema_id: f.sistema_id ?? null, fatura_id: f.id, valor: f.valor }); }
+    for (const g of avulsos) { no(g.sistema_id).entrou += cent(g.valor); lanc.push({ tipo: 'ganho', data: g.data, descricao: g.descricao, sistema_id: g.sistema_id ?? null, ganho_id: g.id, valor: g.valor }); }
     for (const { p, em } of partidos) {
       const c = em[ref]; if (c == null) continue;
       itens[p.gasto_id] = (itens[p.gasto_id] || 0) + c;
       if (p.pago_por !== EQUIPE) bolso[p.pago_por] = (bolso[p.pago_por] || 0) + c;
+      const g = porId[p.gasto_id] || {}, inv = !!g.investimento;
+      no(g.sistema_id)[inv ? 'investido' : 'manter'] += c;
+      /* gasto repartido: nos meses seguintes ele aparece no dia 1, com a parte daquele mês */
+      if (c) lanc.push({ tipo: inv ? 'investimento' : 'gasto', data: mesDe(p.data) === ref ? p.data : ref + '-01', descricao: g.nome, sistema_id: g.sistema_id ?? null, gasto_id: p.gasto_id, pagamento_id: p.id,
+        quem: p.pago_por, pago: !!p.pago_em, parte: repartir && p.meses > 1 ? p.meses : null, valor: real(c) });
     }
     for (const g of gastos) tipos[g.tipo] += itens[g.id] || 0;
-    const gasto = tipos.certo + tipos.varia, sobra = entrou - gasto, pc = parteMiguel(divisoes, ref);
+    const gasto = tipos.certo + tipos.varia, investido = Object.values(sis).reduce((s, x) => s + x.investido, 0), sobra = entrou - gasto, pc = parteMiguel(divisoes, ref);
     /* Gasto que varia, em mês que já acabou, sem nenhum valor anotado: a sobra daquele mês está maior do que a de verdade */
     const falta = ref === atual ? [] : gastos.filter((g) => g.tipo === 'varia' && mesDe(g.gerar_desde || g.inicio) <= ref && !(g.encerrado_em && mesDe(g.encerrado_em) < ref)
       && !doGasto(g.id).some((p) => mesDe(p.data) === ref)).map((g) => g.id);
     const m = {
-      ref, entrou, gasto, certo: tipos.certo, varia: tipos.varia, sobra, pc, falta, bolso, partes: dividir(sobra, pc, bolso),
+      ref, entrou, mensalidades, gasto, manter: gasto - investido, investido, certo: tipos.certo, varia: tipos.varia, sobra, pc, falta, bolso, partes: dividir(sobra, pc, bolso),
       saiu: pagamentos.filter((p) => p.pago_em && mesDe(p.pago_em) === ref).reduce((s, p) => s + cent(p.valor), 0), // o que foi pago de verdade no mês
       entradas: entradas.map((f) => ({ fatura_id: f.id, nome: f.restaurante, referencia: f.referencia, valor: f.valor })),
+      sistemas: Object.values(sis).map((x) => ({ sistema_id: x.sistema_id, entrou: real(x.entrou), manter: real(x.manter), investido: real(x.investido), resultado: real(x.entrou - x.manter - x.investido) })),
+      lancamentos: lanc.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0)),
       itens: Object.entries(itens).map(([id, c]) => ({ gasto_id: +id, valor: real(c) })).sort((a, b) => b.valor - a.valor),
     };
     if (ref === atual) m.previsao = prever(m, { hoje, gastos, doGasto, faturas, repartir });
@@ -114,7 +130,7 @@ function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir }) {
 
   const soma = (k) => meses.reduce((s, m) => s + m[k], 0);
   const total = {
-    entrou: real(soma('entrou')), gasto: real(soma('gasto')), sobra: real(soma('sobra')),
+    entrou: real(soma('entrou')), gasto: real(soma('gasto')), manter: real(soma('manter')), investido: real(soma('investido')), sobra: real(soma('sobra')),
     partes: partesEmReais(SOCIOS.map((nome, i) => {
       const t = (k) => meses.reduce((s, m) => s + m.partes[i][k], 0);
       return { nome, lucro: t('lucro'), bolso: t('bolso'), recebe: t('recebe') };
@@ -122,7 +138,7 @@ function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir }) {
   };
   return {
     total, a_pagar: real(pagamentos.filter((p) => !p.pago_em).reduce((s, p) => s + cent(p.valor), 0)),
-    meses: meses.map(({ bolso, ...m }) => ({ ...m, entrou: real(m.entrou), gasto: real(m.gasto), certo: real(m.certo), varia: real(m.varia), sobra: real(m.sobra), saiu: real(m.saiu), partes: partesEmReais(m.partes) })),
+    meses: meses.map(({ bolso, ...m }) => ({ ...m, entrou: real(m.entrou), mensalidades: real(m.mensalidades), gasto: real(m.gasto), manter: real(m.manter), investido: real(m.investido), certo: real(m.certo), varia: real(m.varia), sobra: real(m.sobra), saiu: real(m.saiu), partes: partesEmReais(m.partes) })),
   };
 }
 
@@ -168,22 +184,23 @@ async function lancarCertos(hoje) {
 /** Tudo que a tela Gastos e sobra precisa */
 async function ler(hoje, faturas, repartir) {
   await lancarCertos(hoje);
-  const [gs, ps, ds, rs] = await Promise.all([
-    db.query(`SELECT id, nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, gerar_desde, nota, criado_em, criado_por, encerrado_em, encerrado_por
+  const [gs, ps, ds, rs, av] = await Promise.all([
+    db.query(`SELECT id, nome, categoria, sistema_id, investimento, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, gerar_desde, nota, criado_em, criado_por, encerrado_em, encerrado_por
               FROM gastos WHERE excluido_em IS NULL ORDER BY lower(nome), id`),
     db.query(`SELECT p.id, p.gasto_id, p.data, p.valor, p.meses, p.pago_por, p.nota, p.criado_em, p.criado_por, p.parcela IS NOT NULL AS sozinho, p.anexo_nome,
               p.pago_em, p.pago_marcado_por, p.comprovante_nome
               FROM gasto_pagamentos p JOIN gastos g ON g.id = p.gasto_id WHERE p.removido_em IS NULL AND g.excluido_em IS NULL ORDER BY p.data DESC, p.id DESC`),
     db.query('SELECT desde, miguel, por, em FROM divisoes ORDER BY desde'),
-    db.query('SELECT id, nome FROM restaurantes'),
+    db.query('SELECT id, nome, sistema_id FROM restaurantes'),
+    db.query('SELECT id, data, descricao, valor, sistema_id, restaurante_id, nota, criado_em, criado_por FROM ganhos WHERE removido_em IS NULL ORDER BY data DESC, id DESC'),
   ]);
-  const nomes = Object.fromEntries(rs.rows.map((x) => [x.id, x.nome]));
+  const cli = Object.fromEntries(rs.rows.map((x) => [x.id, x]));
   const conta = calcular({
-    hoje, gastos: gs.rows, pagamentos: ps.rows, divisoes: ds.rows, repartir,
-    faturas: faturas.map((f) => ({ ...f, restaurante: nomes[f.restaurante_id] })),
+    hoje, gastos: gs.rows, pagamentos: ps.rows, divisoes: ds.rows, repartir, ganhos: av.rows,
+    faturas: faturas.map((f) => ({ ...f, restaurante: cli[f.restaurante_id].nome, sistema_id: cli[f.restaurante_id].sistema_id })),
   });
   return {
-    ...conta, categorias: CATEGORIAS, divisoes: ds.rows, repartir,
+    ...conta, categorias: CATEGORIAS, divisoes: ds.rows, repartir, ganhos: av.rows,
     gastos: gs.rows.map((g) => ({ ...g, proximo: proximo(g, hoje), pagamentos: ps.rows.filter((p) => p.gasto_id === g.id) })),
   };
 }

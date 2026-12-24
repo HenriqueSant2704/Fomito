@@ -1,4 +1,4 @@
-/* Banco do controle: conexão e criação das tabelas (roda sozinho ao ligar, sem apagar nada) */
+/* Banco do neorq Controle: conexão e criação das tabelas (roda sozinho ao ligar, sem apagar nada) */
 const { Pool, types } = require('pg');
 
 types.setTypeParser(1700, (v) => parseFloat(v)); // valores em reais voltam como número
@@ -157,16 +157,60 @@ CREATE TABLE IF NOT EXISTS divisoes (
 );
 -- true = gasto anual entra um pedaço em cada mês; false = entra inteiro no mês em que foi pago
 ALTER TABLE regras ADD COLUMN IF NOT EXISTS gasto_repartir BOOLEAN NOT NULL DEFAULT true;
+
+-- neorq Controle (24/12): um controle só para todos os sistemas da empresa. Só acrescenta: a versão anterior continua funcionando neste banco.
+-- codigo = nome curto, usado na ligação (SOCIETYCLUB_URL e SOCIETYCLUB_CHAVE) e na logo. prefixo = começo do número da fatura
+CREATE TABLE IF NOT EXISTS sistemas (
+  id SERIAL PRIMARY KEY,
+  codigo TEXT NOT NULL UNIQUE,
+  nome TEXT NOT NULL,
+  cliente_um TEXT NOT NULL DEFAULT 'cliente',         -- como chama quem usa: restaurante, clube...
+  cliente_varios TEXT NOT NULL DEFAULT 'clientes',
+  prefixo TEXT NOT NULL,
+  valor_padrao NUMERIC(10,2),                         -- mensalidade sugerida no cadastro
+  texto_lembrete TEXT NOT NULL DEFAULT '',            -- vazio = o texto padrão
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  criado_por TEXT
+);
+-- O Fomito herda a mensalidade padrão e o texto do lembrete que já valiam para os restaurantes
+INSERT INTO sistemas (id, codigo, nome, cliente_um, cliente_varios, prefixo, valor_padrao, texto_lembrete)
+  SELECT 1, 'fomito', 'Fomito', 'restaurante', 'restaurantes', 'FOM', valor_padrao, texto_lembrete FROM regras WHERE id = 1 ON CONFLICT DO NOTHING;
+INSERT INTO sistemas (id, codigo, nome, cliente_um, cliente_varios, prefixo) VALUES (2, 'societyclub', 'SocietyClub', 'clube', 'clubes', 'SOC') ON CONFLICT DO NOTHING;
+SELECT setval(pg_get_serial_sequence('sistemas', 'id'), (SELECT max(id) FROM sistemas));
+-- De qual sistema é o cliente (os que já existiam são do Fomito) e o número dele lá dentro, quando os dois sistemas são ligados
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS sistema_id INT NOT NULL DEFAULT 1 REFERENCES sistemas(id);
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS externo_id TEXT;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS suspenso_em TIMESTAMPTZ;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS suspenso_por TEXT;
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS suspenso_motivo TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS restaurantes_externo ON restaurantes (sistema_id, externo_id);
+-- Gasto de um sistema (vazio = da neorq, geral) e se é investimento (para crescer) em vez de gasto para manter
+ALTER TABLE gastos ADD COLUMN IF NOT EXISTS sistema_id INT REFERENCES sistemas(id);
+ALTER TABLE gastos ADD COLUMN IF NOT EXISTS investimento BOOLEAN NOT NULL DEFAULT false;
+-- Ganhos avulsos: o que entra fora da mensalidade (implantação, treinamento, venda)
+CREATE TABLE IF NOT EXISTS ganhos (
+  id SERIAL PRIMARY KEY,
+  data DATE NOT NULL,
+  descricao TEXT NOT NULL,
+  valor NUMERIC(10,2) NOT NULL,
+  sistema_id INT REFERENCES sistemas(id),
+  restaurante_id INT REFERENCES restaurantes(id) ON DELETE SET NULL,
+  nota TEXT,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  criado_por TEXT,
+  removido_em TIMESTAMPTZ,
+  removido_por TEXT
+);
 `;
 
-/* Proteção: o controle precisa de um banco SÓ dele. Se achar as tabelas do sistema de um restaurante
-   (pedidos, loja), para na hora e não cria nada, para não misturar com os dados do restaurante. */
+/* Proteção: o controle precisa de um banco SÓ dele. Se achar as tabelas do sistema de um cliente
+   (pedidos, loja, clubes), para na hora e não cria nada, para não misturar com os dados do restaurante. */
 async function prepararBanco() {
   const { rows } = await pool.query(
-    `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('pedidos', 'loja', 'comandas')`);
+    `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('pedidos', 'loja', 'comandas', 'clubes')`);
   if (rows[0].n > 0) {
-    throw new Error('Este DATABASE_URL é o banco de um restaurante (tem pedidos/loja). ' +
-      'O controle precisa de um banco novo, só dele: crie outro projeto no Neon e troque o DATABASE_URL.');
+    throw new Error('Este DATABASE_URL é o banco de um restaurante ou de um clube. ' +
+      'O controle precisa de um banco novo, só dele: crie outro banco e troque o DATABASE_URL.');
   }
   await pool.query(TABELAS);
 }

@@ -5,6 +5,11 @@ const TEXTO_PADRAO = 'Olá, {responsavel}! Tudo bem? Aqui é do Fomito.\n\n' +
   'Vimos que a mensalidade de {mes} do {restaurante}, no valor de {valor}, venceu em {vencimento} e ainda está em aberto.\n\n' +
   'Se você já pagou, é só abrir Mensalidade no seu painel, clicar em Já paguei e anexar o comprovante.\n\n' +
   'Qualquer dúvida, estamos por aqui. Obrigado!';
+/* Sistemas sem página de Mensalidade no painel: o Pix vai na própria mensagem */
+const TEXTO_GERAL = 'Olá, {responsavel}! Tudo bem? Aqui é da neorq, do {sistema}.\n\n' +
+  'Vimos que a mensalidade de {mes} do {cliente}, no valor de {valor}, venceu em {vencimento} e ainda está em aberto.\n\n' +
+  'O Pix é {pix}. Se você já pagou, é só mandar o comprovante por aqui.\n\n' +
+  'Qualquer dúvida, estamos à disposição. Obrigado!';
 
 /** Hoje no fuso do Brasil, "AAAA-MM-DD" */
 function hoje() {
@@ -52,6 +57,12 @@ async function lerRegras() {
   return r;
 }
 
+/** Os sistemas da neorq, com o texto do lembrete já resolvido (o próprio ou o padrão) */
+async function lerSistemas() {
+  const { rows } = await db.query('SELECT id, codigo, nome, cliente_um, cliente_varios, prefixo, valor_padrao, texto_lembrete FROM sistemas ORDER BY id');
+  return rows.map((s) => ({ ...s, texto_lembrete: s.texto_lembrete || (s.codigo === 'fomito' ? TEXTO_PADRAO : TEXTO_GERAL) }));
+}
+
 /** Dia do vencimento do restaurante: o dele, se tiver; senão, o das regras */
 const diaDo = (r, rg) => (r?.dia_vencimento >= 1 && r.dia_vencimento <= 28 ? r.dia_vencimento : rg.dia_vencimento);
 
@@ -86,12 +97,12 @@ function situacao(f, h = hoje()) {
   return f.vencimento < h ? 'vencida' : 'em_aberto';
 }
 
-/** A fatura no formato combinado com a página de Mensalidade do painel do restaurante */
-function faturaParaRestaurante(f) {
+/** A fatura no formato combinado com a página de Mensalidade do painel do cliente. prefixo = o do sistema dele (Fomito = FOM) */
+function faturaParaRestaurante(f, prefixo) {
   return {
     id: f.id,
     referencia: f.referencia,
-    numero: 'FOM-' + f.referencia,
+    numero: `${prefixo}-${f.referencia}`,
     vencimento: f.vencimento,
     valor: f.valor,
     situacao: situacao(f),
@@ -104,4 +115,4 @@ function faturaParaRestaurante(f) {
   };
 }
 
-module.exports = { diaDo, mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
+module.exports = { lerSistemas, diaDo, mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
