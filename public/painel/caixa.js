@@ -49,6 +49,8 @@ function tagDiferenca(contado, esperado) {
 function mudancas(c) {
   const curtas = Fomito.NOMES_FORMAS; // lote 8: pelo cadastro
   const valor = (v) => (v == null ? "-" : moeda(v));
+  /* Pagamento que nasceu numa correção (uma forma virou duas, 24/12; pessoa nova na divisão): só o que entrou */
+  if (c.antes.forma == null && c.antes.valor == null) return [`Incluído: <b>${curtas[c.depois.forma] || "-"} ${valor(c.depois.valor)}</b>`];
   const linhas = [];
   if (c.antes.forma !== c.depois.forma) linhas.push(`Forma: <s>${curtas[c.antes.forma] || "-"}</s> → <b>${curtas[c.depois.forma] || "-"}</b>`);
   if (c.antes.valor !== c.depois.valor) linhas.push(`Valor: <s>${valor(c.antes.valor)}</s> → <b>${valor(c.depois.valor)}</b>`);
@@ -58,6 +60,8 @@ function mudancas(c) {
   if (c.depois.caixaNome && c.antes.caixaNome !== c.depois.caixaNome) linhas.push(`Caixa: <s>${escDia(c.antes.caixaNome || "-")}</s> → <b>${escDia(c.depois.caixaNome)}</b>`);
   return linhas;
 }
+/* Correção de quantas formas a conta teve (24/12): "Dividido em 2 formas" ou "Juntado em uma forma só"; as outras, "" */
+const correcaoDeFormas = (c) => (c.emPartes ? `Pagamento dividido em ${c.emPartes} formas` : c.juntou ? "Pagamento juntado em uma forma só" : "");
 const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${mudancas(c).join(" · ").replace(/<[^>]+>/g, "")}`;
 
 /* ---------- 1. PÁGINA CAIXAS ---------- */
@@ -205,8 +209,9 @@ function avisoCorrecao(g) {
   const lista = Object.values(lotes).sort((a, b) => a.em - b.em);
   if (!lista.length) return "";
   return lista.map((l) => {
-    const redivisao = g.tipo === "comanda" && (l.qtd > 1 || l.novos);
-    return `<div class="mov__aviso">${icone("editar", "ic--sm")}<span><b>${redivisao ? `Divisão refeita${l.novos ? ` (+${l.novos} pessoa${l.novos > 1 ? "s" : ""})` : ""}` : "Pagamento corrigido"}</b> por ${l.por} às ${horaCaixa(l.em)}<br><span class="fraco">“${l.motivo}”</span></span></div>`;
+    const deFormas = correcaoDeFormas(l);
+    const redivisao = !deFormas && g.tipo === "comanda" && (l.qtd > 1 || l.novos);
+    return `<div class="mov__aviso">${icone("editar", "ic--sm")}<span><b>${deFormas || (redivisao ? `Divisão refeita${l.novos ? ` (+${l.novos} pessoa${l.novos > 1 ? "s" : ""})` : ""}` : "Pagamento corrigido")}</b> por ${l.por} às ${horaCaixa(l.em)}<br><span class="fraco">“${l.motivo}”</span></span></div>`;
   }).join("");
 }
 
@@ -290,12 +295,14 @@ function efeitoGrupo(g) {
    As correções do dia aberto ficam no detalhe do lançamento, em Movimentações (Etapa 1). */
 function cartaoMovimento(g) {
   const t = TIPOS_MOV[g.tipo] || TIPOS_MOV.balcao;
-  const m0 = g.movs[0];
+  /* Parte juntada numa forma só (24/12): aparece riscada e não conta entre os pagamentos */
+  const ativos = g.desfeita ? g.movs : g.movs.filter((m) => !m.desfeita);
+  const m0 = ativos[0];
   const gaveta = g.tipo === "sangria" || g.tipo === "suprimento";
   const [titulo, detalhe] = gaveta ? [t.nome, m0.ref] : String(m0.ref).split(" · ");
-  const divisao = g.tipo === "comanda" ? Math.max(g.movs[0].divisao || 1, g.movs.length) : 0;
+  const divisao = g.tipo === "comanda" ? m0.divisao ?? ativos.length : 0; // em quantas pessoas (em mais de uma forma não é divisão)
   const aberto = abertosCaixa.has(g.chave);
-  const sub = [horaCaixa(g.hora), m0.por, g.movs.length > 1 ? `${g.movs.length} pagamentos` : (gaveta ? "" : CURTAS[m0.forma]), divisao > 1 ? `dividida em ${divisao}` : ""].filter(Boolean).join(" · ");
+  const sub = [horaCaixa(g.hora), m0.por, ativos.length > 1 ? `${ativos.length} pagamentos` : (gaveta ? "" : CURTAS[m0.forma]), divisao > 1 ? `dividida em ${divisao}` : ""].filter(Boolean).join(" · ");
   return `
     <details class="mov mov--${t.cor}" data-mov="${g.chave}" ${aberto ? "open" : ""}>
       <summary>
@@ -308,17 +315,17 @@ function cartaoMovimento(g) {
         <span class="mov__seta">${icone("baixo", "ic--sm")}</span>
       </summary>
       <div class="mov__corpo">
-        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>${foiEstorno(m0) ? "Pagamento estornado" : "Venda desfeita"}</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
+        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>${textoDesfeita(m0)}</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
         ${avisoAjuste(g)}
         ${avisoCorrecao(g)}
-        ${g.movs.map((m, i) => `
+        ${[...ativos, ...g.movs.filter((m) => !ativos.includes(m))].map((m, i) => `
           <div class="mov-pag">
             <span class="mov-pag__forma">${icone(gaveta ? "dinheiro" : ICONE_FORMA[m.forma], "ic--sm")}</span>
             <span class="mov-pag__texto">
-              <span class="forte">${g.movs.length > 1 ? `${g.tipo === "comanda" ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : escDia(Fomito.caixa.FORMAS_TODAS[m.forma] || m.forma || "-")}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
-              <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Recebido ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}${m.caixaNome ? ` · ${icone("dinheiro", "ic--sm")} ${escDia(m.caixaNome)}` : ""}</span>
+              <span class="forte">${ativos.length > 1 && i < ativos.length ? `${divisao > 1 ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : escDia(Fomito.caixa.FORMAS_TODAS[m.forma] || m.forma || "-")}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
+              <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Recebido ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}${m.caixaNome ? ` · ${icone("dinheiro", "ic--sm")} ${escDia(m.caixaNome)}` : ""}${i >= ativos.length ? ` · ${textoDesfeita(m).toLowerCase()}` : ""}</span>
             </span>
-            <span class="num forte">${moeda(m.valor)}</span>
+            <span class="num forte">${i >= ativos.length ? `<s class="fraco">${moeda(m.valor)}</s>` : moeda(m.valor)}</span>
           </div>`).join("")}
         ${acoesMovimentoDia(g)}
       </div>
@@ -331,7 +338,7 @@ function blocoCorrecoes(correcoes) {
   if (!correcoes.length) return "";
   const lotes = [];
   correcoes.forEach((c) => {
-    const alvo = c.movimento.comanda ? `c${c.movimento.comanda}` : c.movimento.id;
+    const alvo = c.movimento.comanda ? `c${c.movimento.comanda}` : c.emPartes && c.movimento.pedido ? `p${c.movimento.pedido}` : c.movimento.id;
     const chave = `${c.em}|${c.motivo}|${alvo}`;
     let l = lotes.find((x) => x.chave === chave);
     if (!l) { l = { chave, em: c.em, por: c.por, motivo: c.motivo, itens: [] }; lotes.push(l); }
@@ -348,13 +355,14 @@ function blocoCorrecoes(correcoes) {
       <div class="corr-lista">
         ${lotes.map((l) => {
           const m = l.itens[0].movimento;
+          const deFormas = l.itens[0].emPartes ? "dividiu em mais de uma forma o pagamento de" : l.itens[0].juntou ? "juntou em uma forma só o pagamento de" : "";
           const redivisao = l.itens.length > 1 || l.itens.some((c) => c.antes.forma == null && c.antes.valor == null);
           const alvo = String(m.ref).replace(" · ", " · ");
           return `
             <div class="corr">
               <span class="avatar-mini">${iniciaisCaixa(l.por)}</span>
               <div class="corr__corpo">
-                <div class="entre alinha-topo gap-8"><span><b>${l.por}</b> ${redivisao ? "refez a divisão de" : "corrigiu"} <b>${alvo}</b></span><span class="pequeno fraco num sem-quebra">${horaCaixa(l.em)}</span></div>
+                <div class="entre alinha-topo gap-8"><span><b>${l.por}</b> ${deFormas || (redivisao ? "refez a divisão de" : "corrigiu")} <b>${alvo}</b></span><span class="pequeno fraco num sem-quebra">${horaCaixa(l.em)}</span></div>
                 <div class="corr__motivo">“${l.motivo}”</div>
                 <div class="corr__mudancas">${l.itens.map(linhaMudanca).join("")}</div>
                 <span class="pequeno fraco">Lançado por ${m.por} às ${horaCaixa(m.hora)}</span>
@@ -374,6 +382,7 @@ const escDia = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;
    (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno.
    Etapa 3: a venda da Frente de caixa (frente) também se desfaz ("Venda desfeita"). */
 const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && !m.frente && m.pedido != null);
+const textoDesfeita = (m) => (m.desfeita?.juntada ? "Pagamento juntado em uma forma só" : foiEstorno(m) ? "Pagamento estornado" : "Venda desfeita");
 const diaLongo = (ts) => { const t = new Date(ts).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
 const duracaoDia = (de, ate) => { const min = Math.max(0, Math.round((ate - de) / 60000)); return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : `${min} min`; };
 const bateu = (contado, esperado) => Math.abs(contado - esperado) < 0.005;
@@ -524,7 +533,7 @@ function paginaDia() {
     ? sessoesDia.map((s) => tagDifFech(s.diferenca, s.ajustado, `${escDia(nomeSessao(s))}: `)).join("")
     : `${ajusteGaveta ? tagDifFech(sg.diferenca, sg.ajustado, "Gaveta: ") : tagDiferenca(f.contado, esperado).replace(">", ">Gaveta: ")}${cartao ? tagDiferenca(maqContado, maqEsperado).replace(">", ">Maquininha: ") : ""}`;
   const ticket = r.qtdVendas ? r.vendas / r.qtdVendas : 0;
-  const somaTipo = (tipos) => f.movimentos.filter((m) => tipos.includes(m.tipo)).reduce((s, m) => s + m.valor, 0);
+  const somaTipo = (tipos) => f.movimentos.filter((m) => tipos.includes(m.tipo) && !m.desfeita?.juntada).reduce((s, m) => s + m.valor, 0);
   const contaTipo = (tipos) => new Set(f.movimentos.filter((m) => tipos.includes(m.tipo)).map((m) => m.comanda || m.pedido || m.id)).size;
   const vendas = vendasDoDia(diaCaixa.dados);
   const cancelados = vendas.filter((v) => v.cancelado);
@@ -1058,7 +1067,7 @@ async function acoesPagamentoMov(m) {
     <div class="pilha fin-pagamento gap-8">
       <span class="pequeno forte">Pagamento</span>
       <span class="pequeno suave">${escDia(String(p.ref ?? "").replace(/ · pagamento antecipado$/, ""))} · ${CURTAS[p.forma] || escDia(p.forma)} ${moeda(p.valor)} · registrado por ${escDia(p.por)} às ${horaCaixa(p.hora)}${p.caixaNome ? ` · em ${escDia(p.caixaNome)}` : ""}</span>
-      ${p.desfeita ? `<span class="pequeno fraco">${foiEstorno(p) ? "Pagamento estornado" : "Venda desfeita"} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
+      ${p.desfeita ? `<span class="pequeno fraco">${textoDesfeita(p)} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
       ${botoes.length ? `<div class="linha gap-8 quebra">${botoes.join("")}</div>` : ""}
       <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado, com o motivo, e o lançamento correto o substitui.</p>
     </div>`;
@@ -1311,97 +1320,184 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar, { largura = 440 }
 }
 
 
-/* Corrigir um pagamento lançado errado. Motivo obrigatório; tudo fica registrado. */
+/* Corrigir um pagamento lançado errado. Motivo obrigatório; tudo fica registrado.
+   "Como a conta foi paga?" (Miguel, 24/12): o garçom recebeu em duas formas e registrou uma só, ou o contrário.
+     uma     corrige a forma, o valor, o dinheiro ou o caixa deste pagamento (como sempre)
+     partes  este pagamento foi em mais de uma forma: Fomito.emPartes, a mesma lista da janela de receber
+     juntar  a conta está em partes, mas foi paga de uma vez só
+   Em partes e juntar o total não muda: não é desconto, e quem só corrige a forma também pode. */
 async function janelaCorrigir(id) {
-  const m = (await carregarPagamentosDia()).find((x) => x.id === id); // a lista do dia, pedida ao servidor se estiver desatualizada
+  const doDia = await carregarPagamentosDia(); // a lista do dia, pedida ao servidor se estiver desatualizada
+  const m = doDia.find((x) => x.id === id);
   if (!m) return;
   const venda = !["sangria", "suprimento"].includes(m.tipo);
+  const temPartes = ["comanda", "entrega", "balcao"].includes(m.tipo);
   /* Valor de venda de pedido ou mesa: só o administrador muda (é desconto). O servidor confere de novo. */
-  const valorTravado = ["comanda", "entrega", "balcao"].includes(m.tipo) && !Fomito.ajusteValor.permitido();
-  const r = { forma: m.forma, valor: m.valor, recebido: m.recebido ?? (m.forma === "dinheiro" ? m.valor : ""), caixa: null };
-  /* Entrou no caixa errado (ex.: era a maquininha do colega)? Troca aqui. Começa no caixa em que entrou. */
+  const valorTravado = temPartes && !Fomito.ajusteValor.permitido();
+  const EP = Fomito.emPartes;
   const CR = Fomito.caixasReceber;
   const comCaixa = venda && m.forma !== "convenio";
-  r.caixa = CR.acertar(m.caixa, r.forma, m.por);
-  const blocoCaixa = () => (comCaixa ? CR.html(r.forma, m.por, r.caixa) : "");
-  const texto = (n) => (n === "" || n == null ? "" : Number(n).toFixed(2).replace(".", ","));
+  const dinheiro = (n) => (n === "" || n == null ? "" : Number(n).toFixed(2).replace(".", ","));
+
+  /* As partes da mesma venda. Juntar: só partes recebidas juntas, pela mesma pessoa, sem convênio nem conta dividida
+     entre pessoas (o servidor confere de novo) */
+  const partes = temPartes ? doDia.filter((x) => !x.desfeita && x.tipo === m.tipo && (m.tipo === "comanda" ? x.comanda === m.comanda : x.pedido === m.pedido)) : [];
+  const emPartes = partes.length > 1;
+  const podeJuntar = emPartes && partes.every((x) => x.forma !== "convenio" && !!x.antecipado === !!m.antecipado && x.por === m.por && !(m.tipo === "comanda" && x.divisao > 1));
+  const totalVenda = Math.round(partes.reduce((t, x) => t + x.valor, 0) * 100) / 100;
+
   /* Lote 8: as formas ligadas do canal da venda e a forma atual (corrigir na mesma forma vale mesmo desligada) */
   const canalCorr = { comanda: "mesa", entrega: "entrega", balcao: "balcao", rapida: "balcao" }[m.tipo] || "balcao";
   /* Lote 9c (revisão): "Pago no app" só no pagamento antecipado de pedido lançado pela loja no painel (o servidor confere) */
   const doPainel = !!m.antecipado && !!Fomito.pedidos?.doNumero?.(m.pedido)?.painel;
   const nomes = Object.fromEntries([...Fomito.formasDoCanal(canalCorr, { antecipado: doPainel }).map((f) => [f.id, f.nome]), ...(m.forma && m.forma !== "convenio" ? [[m.forma, Fomito.nomeForma(m.forma)]] : [])]);
 
-  const blocoForma = () => !venda ? "" : `
-    <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
-      <div class="formas-painel">
-        ${Object.entries(nomes).map(([id, nome]) => `<button class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone(Fomito.iconeForma(id), "ic--sm")}</span><span class="opcao__titulo pequeno">${escDia(nome)}</span></button>`).join("")}
+  let modo = "uma";
+  let ep = null; // as partes já informadas (modo "partes")
+  let r = {};
+  const mudarModo = (novo) => {
+    modo = novo;
+    ep = modo === "partes" ? EP.novo(m.valor) : null;
+    r = modo === "partes" ? { forma: "", valor: "", recebido: "" }
+      : modo === "juntar" ? { forma: m.forma, valor: totalVenda, recebido: "" }
+        : { forma: m.forma, valor: m.valor, recebido: m.recebido ?? (m.forma === "dinheiro" ? m.valor : "") };
+    /* Entrou no caixa errado (ex.: era a maquininha do colega)? Troca aqui. Começa no caixa em que entrou. */
+    r.caixa = modo === "partes" ? null : CR.acertar(m.caixa, r.forma, m.por);
+  };
+  mudarModo("uma");
+
+  const opcoesModo = !temPartes || !comCaixa ? [] : emPartes
+    ? [["uma", "editar", "Corrigir só este pagamento", `${nomes[m.forma]} ${moeda(m.valor)}`],
+      ["partes", "moeda", "Este pagamento foi em mais de uma forma", `Divide só estes ${moeda(m.valor)}`],
+      ...(podeJuntar ? [["juntar", "check", "Foi tudo em uma forma só", `Junta os ${partes.length} pagamentos em um de ${moeda(totalVenda)}`]] : [])]
+    : [["uma", "check", "Uma forma só", "Tudo no Pix, no cartão ou em dinheiro"],
+      ["partes", "moeda", "Mais de uma forma", "Ex.: uma parte no Pix e o resto no cartão"]];
+  const blocoModo = () => !opcoesModo.length ? "" : `
+    <div class="campo"><span class="rotulo-campo">Como ${emPartes ? "corrigir" : "a conta foi paga"}?</span>
+      ${emPartes ? `<span class="pequeno suave">Esta conta está registrada em ${partes.length} pagamentos: ${partes.map((x) => `${escDia(Fomito.nomeForma(x.forma))} ${moeda(x.valor)}`).join(" + ")}.</span>` : ""}
+      <div class="corr-modos ${opcoesModo.length > 2 ? "corr-modos--lista" : ""}">
+        ${opcoesModo.map(([x, ic, titulo, texto]) => `<button type="button" class="opcao ${modo === x ? "ativa" : ""}" data-modo-corr="${x}" aria-pressed="${modo === x}"><span class="opcao__icone">${icone(ic, "ic--sm")}</span><span class="pilha gap-0 min-0"><span class="opcao__titulo pequeno">${titulo}</span><span class="pequeno fraco">${escDia(texto)}</span></span></button>`).join("")}
       </div>
     </div>`;
+  const blocoForma = () => !venda ? "" : `
+    <div class="campo"><span class="rotulo-campo">${!ep ? "Forma de pagamento" : ep.partes.length ? "E o resto, em qual forma?" : "Qual foi a primeira forma?"}</span>
+      <div class="formas-painel">
+        ${Object.entries(nomes).map(([id, nome]) => `<button type="button" class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone(Fomito.iconeForma(id), "ic--sm")}</span><span class="opcao__titulo pequeno">${escDia(nome)}</span></button>`).join("")}
+      </div>
+    </div>`;
+  const blocoCaixa = () => (comCaixa && r.forma ? CR.html(r.forma, m.por, r.caixa) : "");
+  const campoRecebido = () => `<div class="campo"><label for="corrRecebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrRecebido" class="input" inputmode="decimal" value="${escDia(typeof r.recebido === "number" ? dinheiro(r.recebido) : r.recebido)}"></div></div>`;
   const blocoTroco = () => {
-    if (!venda || r.forma !== "dinheiro") return "";
+    if (ep) return EP.blocoDinheiro(ep, r);
     const valor = formatoDinheiro(r.valor), deu = formatoDinheiro(r.recebido);
-    return `
-      <div class="campo"><label for="corrRecebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrRecebido" class="input" inputmode="decimal" value="${texto(r.recebido)}"></div></div>
-      <div id="corrTroco">${r.recebido === "" ? "" : deu < valor ? `<div class="diferenca diferenca--falta"><span>Faltam</span><strong>${moeda(valor - deu)}</strong></div>` : `<div class="diferenca diferenca--ok"><span>Troco</span><strong>${moeda(deu - valor)}</strong></div>`}</div>`;
+    if (r.recebido === "") return "";
+    return deu < valor ? `<div class="diferenca diferenca--falta"><span>Faltam</span><strong>${moeda(valor - deu)}</strong></div>` : `<div class="diferenca diferenca--ok"><span>Troco</span><strong>${moeda(deu - valor)}</strong></div>`;
   };
+  const campoValor = () => {
+    const travado = valorTravado || modo === "juntar";
+    return `<div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${escDia(typeof r.valor === "number" ? dinheiro(r.valor) : r.valor)}" ${travado ? "readonly" : ""}></div>${modo === "juntar" ? `<span class="pequeno fraco">A soma dos ${partes.length} pagamentos. O total da conta não muda.</span>` : valorTravado ? `<span class="pequeno fraco">A alteração do valor de um pedido ou mesa é um desconto e só pode ser feita pelo administrador.</span>` : ""}</div>`;
+  };
+  /* Mais de uma forma: "Adicionar R$ 77,00 e continuar" enquanto a parte digitada não fecha a conta */
+  const botaoAdicionar = () => (EP.coberto(ep) || EP.fecha(ep, r) || !r.forma ? ""
+    : `<button type="button" class="btn btn--contorno btn--bloco" data-parte-adicionar ${EP.problema(ep, r, CR, m.por) ? "disabled" : ""}>${icone("mais", "ic--sm")} ${EP.rotulo(ep, r, "")}</button>`);
+  const corpo = () => (ep ? `
+    ${EP.html(ep, { titulo: `Pagamento de ${moeda(m.valor)}`, sair: "", rotuloFalta: "Falta informar" })}
+    ${EP.coberto(ep) ? "" : `${blocoForma()}
+      ${blocoCaixa()}
+      ${r.forma === "dinheiro" ? campoRecebido() : EP.campoValor(ep, r, { ajuda: ep.partes.length ? "" : "Quanto foi pago nesta forma. O resto você informa em seguida." })}
+      <div id="corrTroco">${r.forma === "dinheiro" ? blocoTroco() : ""}</div>
+      <div id="corrAdicionar">${botaoAdicionar()}</div>`}` : `
+    ${blocoForma()}
+    ${campoValor()}
+    ${venda && r.forma === "dinheiro" ? `${campoRecebido()}<div id="corrTroco">${blocoTroco()}</div>` : ""}
+    ${blocoCaixa()}`);
+  const pronto = () => !ep || EP.fecha(ep, r);
+
+  /** O que vai para o servidor, ou { erro } com o que falta */
+  const montar = () => {
+    if (ep) {
+      if (!pronto()) return { erro: `Falta informar ${moeda(EP.falta(ep))}.` };
+      const problema = EP.problema(ep, r, CR, m.por);
+      if (problema) return { erro: problema };
+      const ultima = EP.coberto(ep) ? [] : [{ forma: r.forma, valor: EP.daForma(ep, r), caixa: r.caixa, ...(r.forma === "dinheiro" ? { recebido: formatoDinheiro(r.recebido) } : {}) }];
+      const pagamentos = [...EP.paraEnviar(ep), ...ultima];
+      return pagamentos.length < 2 ? { erro: `Digite só a parte paga nesta forma: ela precisa ser menor que ${moeda(m.valor)}.` } : { novo: { pagamentos } };
+    }
+    const valor = formatoDinheiro(r.valor);
+    if (valor <= 0) return { erro: "Informe o valor." };
+    if (!venda) return { novo: { valor } };
+    const parte = { forma: r.forma };
+    if (comCaixa) {
+      const semCaixa = CR.problema(r.forma, r.caixa, m.por);
+      if (semCaixa) return { erro: semCaixa };
+      parte.caixa = r.caixa;
+    }
+    if (r.forma === "dinheiro") {
+      if (r.recebido === "") return { erro: "Informe o valor recebido em dinheiro." };
+      const deu = formatoDinheiro(r.recebido);
+      if (deu < valor) return { erro: "O valor recebido é menor que o valor do pagamento." };
+      Object.assign(parte, { recebido: deu, troco: Math.round((deu - valor) * 100) / 100 });
+    }
+    return { novo: modo === "juntar" ? { juntar: parte } : { valor, ...parte } };
+  };
+
   const camada = janelaCaixa(venda ? "Corrigir pagamento" : "Corrigir valor", `
     <div class="conferencia">
-      <div class="forte">${m.ref}</div>
-      <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · registrado em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${escDia(nomes[m.forma])} ${moeda(m.valor)}${m.recebido ? `, valor recebido ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
+      <div class="forte">${escDia(m.ref)}</div>
+      <div class="pequeno suave">Lançado por ${escDia(m.por)} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · registrado em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${escDia(nomes[m.forma])} ${moeda(m.valor)}${m.recebido ? `, valor recebido ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
     </div>
-    <div id="corrForma">${blocoForma()}</div>
-    <div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${texto(r.valor)}" ${valorTravado ? "readonly" : ""}></div>${valorTravado ? `<span class="pequeno fraco">A alteração do valor de um pedido ou mesa é um desconto e só pode ser feita pelo administrador.</span>` : ""}</div>
-    <div id="corrDinheiro">${blocoTroco()}</div>
-    <div id="corrCaixa">${blocoCaixa()}</div>
-    <div class="campo"><label for="corrMotivo">Motivo da correção <span class="obrigatorio">*</span></label><input id="corrMotivo" class="input" placeholder="Ex.: registrado como cartão, mas o cliente pagou com Pix"></div>
-    ${m.correcoes?.length ? `<div class="historico-corr"><span class="rotulo">Correções anteriores</span>${m.correcoes.map((c) => `<div class="pequeno"><b>${horaCaixa(c.em)} · ${c.por}:</b> ${mudancas(c).join(" · ")}<div class="fraco">“${c.motivo}”</div></div>`).join("")}</div>` : ""}
+    <div id="corrModo">${blocoModo()}</div>
+    <div id="corrCorpo" class="pilha gap-16">${corpo()}</div>
+    ${m.correcoes?.length ? `<div class="historico-corr"><span class="rotulo">Correções anteriores</span>${m.correcoes.map((c) => `<div class="pequeno"><b>${horaCaixa(c.em)} · ${escDia(c.por)}:</b> ${mudancas(c).join(" · ")}<div class="fraco">“${escDia(c.motivo)}”</div></div>`).join("")}</div>` : ""}
     <div class="aviso">${icone("cadeado", "ic--sm")}<span>A correção fica registrada com o seu nome, a hora e o motivo. O valor original não é apagado.</span></div>
-    <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar correção</button>`,
+    <div class="corr-rodape">
+      <div class="campo"><label for="corrMotivo">Motivo da correção <span class="obrigatorio">*</span></label><input id="corrMotivo" class="input" placeholder="Ex.: registrado como cartão, mas o cliente pagou com Pix"></div>
+      <p class="form-erro" id="erroCaixa" hidden></p>
+      <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar correção</button>
+    </div>`,
   async (c) => {
     const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    const valor = formatoDinheiro(r.valor);
-    if (valor <= 0) return erro("Informe o valor.");
-    const novo = { valor };
-    if (venda) {
-      novo.forma = r.forma;
-      if (comCaixa) {
-        const semCaixa = CR.problema(r.forma, r.caixa, m.por);
-        if (semCaixa) return erro(semCaixa);
-        novo.caixa = r.caixa;
-      }
-      if (r.forma === "dinheiro") {
-        if (r.recebido === "") return erro("Informe o valor recebido em dinheiro.");
-        const deu = formatoDinheiro(r.recebido);
-        if (deu < valor) return erro("O valor recebido é menor que o valor do pagamento.");
-        Object.assign(novo, { recebido: deu, troco: Math.round((deu - valor) * 100) / 100 });
-      }
-    }
+    const { novo, erro: falta } = montar();
+    if (falta) return erro(falta);
     const motivo = $("#corrMotivo", c).value;
-    /* O servidor guarda o antes e o depois e, se for entrega, corrige também o pedido */
+    /* O servidor guarda o antes e o depois e corrige também o pedido ou a comanda */
     const feito = await Fomito.caixa.corrigir(m.id, novo, { motivo });
     if (typeof feito === "string") return erro(feito);
-    toast("Correção registrada", "editar");
+    toast(novo.pagamentos ? `Correção registrada: pagamento em ${novo.pagamentos.length} formas` : "Correção registrada", "editar");
   },
-  (c) => {
-    r.valor = $("#corrValor", c).value;
-    if ($("#corrRecebido", c)) { r.recebido = $("#corrRecebido", c).value; }
-    const foco = document.activeElement?.id;
-    $("#corrDinheiro", c).innerHTML = blocoTroco();
-    if (foco === "corrRecebido") { const i = $("#corrRecebido", c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  (c, e) => {
+    /* Só os quadros de baixo mudam: o campo em que a pessoa digita não é redesenhado */
+    if (e.target.id === "corrValor") r.valor = e.target.value;
+    else if (e.target.id === "corrRecebido") r.recebido = e.target.value;
+    else if (e.target.id === "valorParte") ep.valor = e.target.value;
+    else return;
+    if ($("#corrTroco", c)) $("#corrTroco", c).innerHTML = r.forma === "dinheiro" ? blocoTroco() : "";
+    if ($("#corrAdicionar", c)) $("#corrAdicionar", c).innerHTML = botaoAdicionar();
+    mostrarSalvar();
   });
+  /* Mais de uma forma: o motivo e o "Salvar correção" só aparecem quando as partes fecham o valor */
+  const mostrarSalvar = () => { $(".corr-rodape", camada).hidden = !pronto(); };
+  const desenhar = () => { $("#corrModo", camada).innerHTML = blocoModo(); $("#corrCorpo", camada).innerHTML = corpo(); $("#erroCaixa", camada).hidden = true; mostrarSalvar(); };
   camada.addEventListener("click", (e) => {
-    const cx = e.target.closest("[data-caixa-receber]");
-    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); $("#corrCaixa", camada).innerHTML = blocoCaixa(); return; }
-    const f = e.target.closest("[data-forma-corr]");
+    const alvo = (seletor) => e.target.closest(seletor);
+    const escolha = alvo("[data-modo-corr]"), cx = alvo("[data-caixa-receber]"), f = alvo("[data-forma-corr]"), tirar = alvo("[data-parte-remover]");
+    if (escolha) { if (escolha.dataset.modoCorr !== modo) { mudarModo(escolha.dataset.modoCorr); desenhar(); } return; }
+    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); return desenhar(); }
+    if (tirar) { ep.partes.splice(Number(tirar.dataset.parteRemover), 1); return desenhar(); }
+    if (alvo("[data-parte-adicionar]")) {
+      if (EP.problema(ep, r, CR, m.por)) return;
+      EP.adicionar(ep, r, CR.agora().find((k) => k.id === r.caixa)?.nome);
+      r.caixa = null;
+      return desenhar();
+    }
     if (!f) return;
     r.forma = f.dataset.formaCorr;
     r.caixa = CR.acertar(r.caixa, r.forma, m.por);
-    $("#corrCaixa", camada).innerHTML = blocoCaixa();
-    if (r.forma === "dinheiro" && r.recebido === "") r.recebido = formatoDinheiro(r.valor);
-    $("#corrForma", camada).innerHTML = blocoForma();
-    $("#corrDinheiro", camada).innerHTML = blocoTroco();
+    if (!ep && r.forma === "dinheiro" && r.recebido === "") r.recebido = formatoDinheiro(r.valor);
+    desenhar();
+    if (ep) $("#valorParte, #corrRecebido", camada)?.focus();
   });
+  camada.querySelector("[data-modo-corr].ativa")?.focus();
 }
 
 /* Histórico de um movimento corrigido */
@@ -1445,7 +1541,7 @@ function janelaPendentesDoCaixa() {
 
 /* Refazer a divisão de uma comanda paga (ex.: dividiram por 3, mas eram 4). Só pelo caixa, com motivo. */
 async function janelaRedividir(numero) {
-  const movs = (await carregarPagamentosDia()).filter((m) => m.tipo === "comanda" && m.comanda === numero);
+  const movs = (await carregarPagamentosDia()).filter((m) => m.tipo === "comanda" && m.comanda === numero && !m.desfeita);
   const total = movs.reduce((s, m) => s + m.valor, 0);
   const atual = movs[0]?.divisao || movs.length;
   const r = await Fomito.dialogo({

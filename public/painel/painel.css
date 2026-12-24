@@ -628,6 +628,15 @@ body.tem-minimizados main { padding-bottom: 96px; }
 button.tag { cursor: pointer; }
 .tag .ic { width: 12px; height: 12px; }
 .formas-painel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* Corrigir pagamento: uma forma só, mais de uma ou juntar (24/12) */
+.corr-modos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.corr-modos--lista { grid-template-columns: minmax(0, 1fr); }
+.corr-modos .opcao { padding: 10px 12px; gap: 10px; text-align: left; }
+.corr-modos .opcao__icone { width: 30px; height: 30px; flex: none; }
+/* Motivo e "Salvar correção" sempre à vista, com o fundo da janela (o resto rola por trás) */
+.corr-rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; display: flex; flex-direction: column; gap: 12px; background: var(--superficie); padding: 14px var(--folha-p, 22px) var(--folha-p, 22px); margin: 0 calc(0px - var(--folha-p, 22px)) calc(0px - var(--folha-p, 22px)); border-top: 1px solid var(--borda); }
+.corr-rodape[hidden] { display: none; }
+@media (max-width: 420px) { .corr-modos { grid-template-columns: minmax(0, 1fr); } }
 .formas-painel .opcao { padding: 9px 10px; gap: 10px; }
 .formas-painel .opcao__icone { width: 30px; height: 30px; }
 .historico-corr { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--creme-borda); background: var(--creme); border-radius: var(--raio-md); }

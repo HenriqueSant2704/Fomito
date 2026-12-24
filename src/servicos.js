@@ -317,6 +317,7 @@ async function desfazerVendaRapida(id, { motivo }, por) {
 /* Pagamentos da comanda como estão no caixa. Mantém o telefone do convênio:
    sem ele, o que o cliente deve sumia do extrato depois de uma correção. */
 const formatoComanda = (lista) => lista
+  .filter((m) => !m.desfeita) // parte juntada numa forma só (24/12): não é mais um pagamento da conta
   .map(({ forma, valor, recebido, troco, telefone, cliente }) => Object.fromEntries(
     Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
 /** Turno marcado: do caixa novo (adaptador, com a parte do convênio); turno antigo: do JSON do turno aberto */
@@ -492,16 +493,188 @@ async function servicoDaCorrecao(c, caixa, m, valor) {
   const mudaram = outras.map((x, i) => ({ x, servico: novos[i] })).filter(({ x, servico }) => servico !== cent(x.servico));
   return { total: novos.reduce((s, v) => s + v, 0), parte: novos.at(-1), outras: mudaram, ...extra };
 }
+/** O pagamento a corrigir, já conferido: o caixa (turno) aberto e travado e o pagamento ativo, que não é de convênio */
+async function pagamentoParaCorrigir(c, id, formasNovas = []) {
+  const caixa = await caixaAberto(c, true);
+  if (!caixa) falhar(409, 'Só é possível corrigir com o caixa aberto.');
+  const m = await pagamentoDoTurno(c, caixa, id);
+  if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
+  if (m.forma === 'convenio' || formasNovas.includes('convenio') || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
+  if (m.tipo === 'comanda' && m.comanda == null && (m.parteMesa || m.antecipado)) falhar(409, 'Esta parte foi paga antes numa mesa que ainda está aberta. Para corrigir, feche a conta da mesa primeiro.');
+  if (m.desfeita) falhar(409, m.desfeita.juntada ? 'Este pagamento já foi juntado em uma forma só.' : m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : m.frente ? 'Esta venda da Frente de caixa foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
+  return { caixa, m };
+}
+/** Lote 9c (revisão): como no botão "Pagamento" (pagarPedido), "Pago no app" só para pedido lançado pela loja no painel */
+async function conferirAppNaCorrecao(c, m, forma) {
+  if ((await formasPag.tipo(forma, { c })) !== 'app') return;
+  const { rows: [p] } = m.pedido ? await c.query("SELECT dados->>'painel' AS painel FROM pedidos WHERE num = $1", [Number(m.pedido)]) : { rows: [] };
+  if (p?.painel !== 'true') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
+}
+
+/* ---------- Corrigir em quantas formas a conta foi paga (Miguel, 24/12) ----------
+   Ex.: o garçom recebeu R$ 77 no Pix e R$ 43 no cartão, mas registrou R$ 120 numa forma só. O total não muda (não é desconto):
+     • corrigirEmPartes: UM pagamento vira 2 ou mais (novo.pagamentos). O original fica com a primeira parte e as outras são
+       lançamentos novos, como na redivisão da mesa;
+     • juntarPartes: a conta registrada em partes foi paga de uma vez só (novo.juntar). Um pagamento fica com o valor inteiro
+       e os outros saem do caixa marcados "juntada".
+   A taxa de entrega (taxaParte) e o serviço da mesa são repartidos, para contarem uma vez só. */
+const VENDA_COM_PARTES = ['comanda', 'entrega', 'balcao'];
+const fotoDoPagamento = (m) => ({ ...Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null])), caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
+/** Põe em m a forma, o valor, o dinheiro (recebido e troco) e o caixa de uma parte conferida (sem caixa escolhido e com a
+    mesma forma, continua no caixa em que entrou; com outra forma, vai para o caixa padrão de quem recebeu) */
+function porParte(m, x) {
+  if (!x.caixa && x.forma === m.forma && m.caixa) x = { ...x, caixa: m.caixa };
+  for (const k of ['recebido', 'troco', 'caixa', 'caixaNome']) delete m[k];
+  return Object.assign(m, { forma: x.forma, valor: x.valor, ...(x.forma === 'dinheiro' ? { recebido: x.recebido, troco: x.troco } : {}), ...(x.caixa ? { caixa: x.caixa } : {}) });
+}
+/** A forma nova de um pagamento da venda, conferida pelo canal dela (a forma que já estava na venda vale mesmo desligada) */
+async function conferirNaCorrecao(c, m, x, formasDeAntes) {
+  if (x?.forma === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
+  const jaTinha = formasDeAntes.includes(x?.forma);
+  const conferida = await conferirPagamento(x || {}, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, relancamento: jaTinha, c });
+  if (!jaTinha) await conferirAppNaCorrecao(c, m, conferida.forma);
+  return conferida;
+}
+
+async function corrigirEmPartes(id, partes, { motivo }, por) {
+  if (partes.length < 2) falhar(400, 'Informe pelo menos duas formas de pagamento.');
+  if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
+  return db.tx(async (c) => {
+    const { caixa, m } = await pagamentoParaCorrigir(c, id, partes.map((x) => x?.forma));
+    if (!VENDA_COM_PARTES.includes(m.tipo)) falhar(400, 'Este pagamento não pode ser dividido em mais de uma forma.');
+    const conferidas = [];
+    for (const x of partes) conferidas.push(await conferirNaCorrecao(c, m, x, [m.forma]));
+    const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
+    if (soma !== cent(m.valor)) falhar(400, `As formas somam ${reaisTexto(soma / 100)}, mas o pagamento é de ${reaisTexto(m.valor)}.`);
+    /* O pagamento original fica com a parte da mesma forma (se houver): o histórico diz "Pix: R$ 120 → R$ 77" */
+    const i0 = Math.max(0, conferidas.findIndex((x) => x.forma === m.forma));
+    const ordem = [conferidas[i0], ...conferidas.filter((_, i) => i !== i0)];
+    const valores = ordem.map((x) => cent(x.valor));
+    let taxaFalta = null;
+    if (m.tipo === 'entrega') {
+      const { rows: [p] } = await c.query("SELECT dados->>'taxa' AS taxa FROM pedidos WHERE num = $1", [Number(m.pedido)]);
+      taxaFalta = m.taxaParte != null ? cent(m.taxaParte) : Math.min(cent(m.valor), Math.max(0, cent(p?.taxa)));
+    }
+    const servicos = servicoMesa.ratear(cent(m.servico), valores);
+    const comum = Object.fromEntries(['tipo', 'comanda', 'pedido', 'divisao', 'ref', 'antecipado', 'frente', 'telefone', 'cliente', 'por']
+      .filter((k) => m[k] != null).map((k) => [k, m[k]]));
+    const doServico = { servicoBp: m.servicoBp, servicoPor: m.servicoPor };
+    const agora = Date.now();
+    const antes = fotoDoPagamento(m);
+    const registro = { em: agora, por, motivo: texto(motivo, 200), emPartes: ordem.length };
+    const feitos = [];
+    for (const [i, x] of ordem.entries()) {
+      const alvo = porParte(i === 0 ? m : { id: idNovo(caixa, agora), ...comum, hora: m.hora + i }, x); // + i ms: a lista mantém a ordem das partes
+      if (taxaFalta != null) {
+        const t = Math.min(valores[i], taxaFalta);
+        taxaFalta -= t;
+        alvo.taxaParte = t / 100;
+      }
+      if (servicos[i] > 0) Object.assign(alvo, doServico, { servico: servicos[i] / 100 }); else delete alvo.servico;
+      const correcao = { ...registro, antes: i === 0 ? antes : { forma: null, valor: null, recebido: null, troco: null, ref: null }, depois: fotoDoPagamento(alvo) };
+      alvo.correcoes = [...(alvo.correcoes || []), correcao];
+      if (i === 0) await ponte.corrigir(c, caixa, alvo, { motivo: registro.motivo, por });
+      else await ponte.espelhar(c, caixa, alvo);
+      Object.assign(correcao.depois, { caixa: alvo.caixa ?? null, caixaNome: alvo.caixaNome || null });
+      anotar(caixa, alvo);
+      feitos.push(alvo);
+    }
+    await gravarTurno(c, caixa);
+    await trocarPartesDaVenda(c, caixa, m, [m.id], feitos, { ...registro, antes: { forma: antes.forma, valor: antes.valor } });
+    return { ...m, partes: feitos.map(pagamentoDoPedido) };
+  });
+}
+
+async function juntarPartes(id, x, { motivo }, por) {
+  return db.tx(async (c) => {
+    const { caixa, m } = await pagamentoParaCorrigir(c, id, [x?.forma]);
+    if (!VENDA_COM_PARTES.includes(m.tipo)) falhar(400, 'Este pagamento não tem outras partes para juntar.');
+    const daVenda = (p) => !p.desfeita && p.tipo === m.tipo && (m.tipo === 'comanda' ? Number(p.comanda) === Number(m.comanda) : Number(p.pedido) === Number(m.pedido));
+    const partes = (await pagamentosDoTurno(c, caixa)).filter(daVenda);
+    if (partes.length < 2) falhar(409, 'Esta conta já está em uma forma só. Atualize a tela.');
+    if (partes.some((p) => p.forma === 'convenio')) falhar(400, 'Uma parte desta conta foi no convênio. Corrija cada pagamento separadamente.');
+    if (m.tipo === 'comanda' && partes.some((p) => Number(p.divisao) > 1)) falhar(400, 'Esta conta foi dividida entre pessoas. Corrija o pagamento de cada uma.');
+    if (partes.some((p) => !!p.antecipado !== !!m.antecipado || p.por !== m.por)) falhar(400, 'As partes desta conta foram recebidas em momentos diferentes. Corrija cada pagamento separadamente.');
+    const totalC = partes.reduce((s, p) => s + cent(p.valor), 0);
+    const total = totalC / 100;
+    const conferida = await conferirNaCorrecao(c, m, { ...x, valor: total }, partes.map((p) => p.forma));
+    /* Fica o pagamento com o desconto ou acréscimo da venda (ele só está em um); sem ajuste, o primeiro */
+    const fica = partes.find((p) => p.ajuste) || partes[0];
+    const saem = partes.filter((p) => p.id !== fica.id);
+    const registro = { em: Date.now(), por, motivo: texto(motivo, 200), juntou: partes.length };
+    const antesDeTudo = partes.map(({ forma, valor }) => ({ forma, valor }));
+    for (const p of saem) {
+      p.desfeita = { em: registro.em, por, motivo: registro.motivo, juntada: true };
+      await ponte.cancelarEspelho(c, caixa, p.id, { motivo: `${pagamentos.MOTIVO_JUNTADA}${texto(motivo, 160)}`, por, tipo: 'juntada' });
+      anotar(caixa, p);
+    }
+    const antes = fotoDoPagamento(fica);
+    const servico = partes.reduce((s, p) => s + cent(p.servico), 0);
+    const comServico = partes.find((p) => p.servico > 0);
+    if (partes.some((p) => p.taxaParte != null)) fica.taxaParte = partes.reduce((s, p) => s + cent(p.taxaParte), 0) / 100;
+    if (servico > 0) Object.assign(fica, { servico: servico / 100, servicoBp: comServico.servicoBp, servicoPor: comServico.servicoPor });
+    porParte(fica, conferida);
+    const correcao = { ...registro, antes, depois: fotoDoPagamento(fica) };
+    fica.correcoes = [...(fica.correcoes || []), correcao];
+    await ponte.corrigir(c, caixa, fica, { motivo: registro.motivo, por });
+    Object.assign(correcao.depois, { caixa: fica.caixa ?? null, caixaNome: fica.caixaNome || null });
+    anotar(caixa, fica);
+    await gravarTurno(c, caixa);
+    await trocarPartesDaVenda(c, caixa, fica, partes.map((p) => p.id), [fica], { ...registro, antes: { forma: 'misto', valor: total, partes: antesDeTudo } });
+    return { ...fica };
+  });
+}
+
+/** Numa lista de partes guardada no pedido, troca os pagamentos ids pelos novos, no lugar do primeiro deles */
+function trocarNaLista(lista, ids, novos) {
+  const i = lista.findIndex((x) => ids.includes(String(x.id)));
+  return [...lista.slice(0, i).filter((x) => !ids.includes(String(x.id))), ...novos, ...lista.slice(i).filter((x) => !ids.includes(String(x.id)))];
+}
+/**
+ * Parte paga antes de um pedido ainda aberto (adiantado): a correção muda só o adiantado; o pedido continua cobrando o resto
+ * (sem pagoCom, que o daria como pago). Devolve os campos do pedido, ou null se os pagamentos não são do adiantado.
+ */
+function adiantadoCorrigido(dados, ids, novos) {
+  const lista = dados.adiantado?.pagamentos;
+  if (!Array.isArray(lista) || !lista.some((x) => ids.includes(String(x.id)))) return null;
+  const trocada = trocarNaLista(lista, ids, novos.map(pagamentoDoPedido));
+  return { adiantado: { ...dados.adiantado, pagamentos: trocada, valor: arred(trocada.reduce((s, x) => s + Number(x.valor), 0)) } };
+}
+/** O pedido ou a comanda da venda passa a mostrar as formas certas (Concluídos, detalhe, notinha e cancelamento) */
+async function trocarPartesDaVenda(c, caixa, m, idsAntigos, novos, { em, por, motivo, antes }) {
+  const ids = idsAntigos.map(String);
+  const depois = novos.length > 1
+    ? { forma: 'misto', valor: arred(novos.reduce((s, x) => s + Number(x.valor), 0)), partes: novos.map(({ forma, valor }) => ({ forma, valor })) }
+    : { forma: novos[0].forma, valor: novos[0].valor };
+  if (m.tipo === 'comanda') {
+    const { rows: [cmd] } = await c.query('SELECT id, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
+    if (!cmd) return;
+    const pags = await pagamentosDaComanda(c, caixa, m.comanda);
+    await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : pags[0].forma,
+      correcoes: [...(cmd.dados.correcoes || []), { em, por, motivo, antes, depois }] }]);
+    return;
+  }
+  const { rows: [pl] } = await c.query('SELECT dados FROM pedidos WHERE num = $1 FOR UPDATE', [Number(m.pedido)]);
+  if (!pl) return;
+  const d = pl.dados;
+  const mud = adiantadoCorrigido(d, ids, novos) || {};
+  const temLista = Array.isArray(d.pagamentos) && d.pagamentos.some((x) => ids.includes(String(x.id)));
+  if (temLista || !mud.adiantado) Object.assign(mud, resumoDasPartes(temLista ? trocarNaLista(d.pagamentos, ids, novos) : novos));
+  /* Pago antes: o cancelamento estorna os lançamentos guardados aqui (refsDoPago) */
+  const refs = refsDoPago(d);
+  if (refs.some((x) => ids.includes(x))) {
+    mud.pagamentoMovs = trocarNaLista(refs.map((x) => ({ id: x })), ids, novos).map((x) => String(x.id));
+    [mud.pagamentoMov] = mud.pagamentoMovs;
+  }
+  await c.query('UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1', [m.pedido, mud]);
+}
+
 async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario = null) {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
+  if (Array.isArray(novo.pagamentos)) return corrigirEmPartes(id, novo.pagamentos, { motivo }, por);
+  if (novo.juntar) return juntarPartes(id, novo.juntar, { motivo }, por);
   return db.tx(async (c) => {
-    const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, 'Só é possível corrigir com o caixa aberto.');
-    const m = await pagamentoDoTurno(c, caixa, id);
-    if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
-    if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
-    if (m.tipo === 'comanda' && m.comanda == null && (m.parteMesa || m.antecipado)) falhar(409, 'Esta parte foi paga antes numa mesa que ainda está aberta. Para corrigir, feche a conta da mesa primeiro.');
-    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : m.frente ? 'Esta venda da Frente de caixa foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
+    const { caixa, m } = await pagamentoParaCorrigir(c, id, [novo.forma]);
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
@@ -536,11 +709,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       /* Lote 3b: a MESMA forma da venda (só o valor ou o recebido mudou) vale mesmo desligada depois; forma nova, pelo canal */
       Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, relancamento: novo.forma === antes.forma, c }));
-      /* Lote 9c (revisão): como no botão "Pagamento" (pagarPedido), "Pago no app" só para pedido lançado pela loja no painel */
-      if (novo.forma !== antes.forma && (await formasPag.tipo(novo.forma, { c })) === 'app') {
-        const { rows: [p] } = m.pedido ? await c.query("SELECT dados->>'painel' AS painel FROM pedidos WHERE num = $1", [Number(m.pedido)]) : { rows: [] };
-        if (p?.painel !== 'true') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
-      }
+      if (novo.forma !== antes.forma) await conferirAppNaCorrecao(c, m, novo.forma);
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
     /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */
@@ -629,10 +798,16 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
       /* Pedido pago em várias formas (Etapa 3: venda da Frente de caixa e retirada paga na hora em várias formas):
          como o ramo da comanda, pagamentos e pagoCom são remontados das partes ATIVAS do pedido no turno aberto
          (a correção já lançou a versão nova); o valor pago passa a ser a soma das partes. */
+      /* Parte paga antes (24/12): a correção vale também para o adiantado; com o pedido ainda aberto, só para ele */
+      const adiantado = pl ? adiantadoCorrigido(pl.dados, [String(m.id)], [m]) : null;
+      if (adiantado && !Array.isArray(pl.dados.pagamentos)) {
+        await c.query('UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1', [m.pedido, adiantado]);
+        return { ...m };
+      }
       const partes = Array.isArray(pl?.dados.pagamentos)
         ? (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita)
         : null;
-      const mud = partes ? resumoDasPartes(partes) : { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null };
+      const mud = { ...(partes ? resumoDasPartes(partes) : { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null }), ...adiantado };
       const valorPago = partes ? arred(partes.reduce((s, x) => s + Number(x.valor), 0)) : depois.valor;
       /* Valor corrigido (segunda revisão da junção): o pedido passa a dizer quanto foi pago de verdade. As telas leem
          Fomito.pedidos.valorPago (ajusteValor.cobrado, senão o valor a cobrar); a devolução lê do caixa (pagoDoPedido). */

@@ -6,7 +6,8 @@
 //   • entrega com taxa: duas linhas por versão (lanche e taxa); o valor é a soma;
 //   • correção: versão nova (chave cx<turno>:<ref>:<versão>) que "substitui" a anterior, cancelada.
 //     A última versão é o pagamento de agora; correcoes[] = detalhes.correcao de cada versão, em ordem;
-//   • a última versão cancelada como desfeita (venda rápida) ou estorno (pedido pago e cancelado) vira "desfeita".
+//   • a última versão cancelada como desfeita (venda rápida), estorno (pedido pago e cancelado) ou juntada (a conta foi
+//     paga numa forma só, 24/12) vira "desfeita".
 // Venda paga com convênio não entra em caixa nenhum (lacuna 6). No turno marcado (P4) ela fica guardada no
 // próprio pedido ou na comanda, com o id do turno (convenioGravado); nos turnos antigos, vem do JSON (convenioDoJson).
 // Sangria e suprimento do caixa antigo só existem em turnos de antes da fase 2 (que continuam lendo o JSON): ficam de fora.
@@ -33,6 +34,9 @@ const SQL_LINHAS = `
 /* Etapa 5 · lote 6: a linha do serviço da mesa (:serv) também faz parte do pagamento; extra = qualquer linha à parte */
 const partes = (chave) => { const p = String(chave || '').split(':'); return { versao: Number(p[2]) || 0, taxa: p[3] === 'taxa', serv: p[3] === 'serv', extra: p[3] != null }; };
 
+/* Conta registrada em partes que foi paga numa forma só (Miguel, 24/12): as partes que saíram do caixa */
+const MOTIVO_JUNTADA = 'Pagamento juntado em uma forma só: ';
+
 /** O "desfeita" do caixa antigo, a partir do cancelamento (o motivo volta a ser o que a tela mostrava) */
 function desfeitaDe(cancelado) {
   if (!cancelado) return null;
@@ -41,6 +45,7 @@ function desfeitaDe(cancelado) {
   const tipo = cancelado.tipo || (/^Venda rápida desfeita/.test(motivo) ? 'desfeita' : /^Estorno · /.test(motivo) ? 'estorno' : 'correcao');
   /* Venda rápida desfeita ou venda da Frente de caixa desfeita (Etapa 3, "Venda desfeita: …") */
   if (tipo === 'desfeita') return { em: cancelado.em, por: cancelado.por, motivo: motivo.replace(/^Venda (rápida )?desfeita: /, '') };
+  if (tipo === 'juntada') return { em: cancelado.em, por: cancelado.por, motivo: motivo.replace(MOTIVO_JUNTADA, ''), juntada: true };
   if (tipo === 'estorno') return { em: cancelado.em, por: cancelado.por, motivo: motivo.replace(/^Estorno · pedido #\d+ cancelado: /, 'Pedido cancelado: '), estorno: true };
   return null;
 }
@@ -221,4 +226,4 @@ async function renomear(c, turnoId, tipo, de, para) {
 }
 
 /* 07/12 (Visão geral e Relatórios › Vendas): o mesmo remontar, para as vendas de um período (src/caixa/vendas.js) */
-module.exports = { SQL_LINHAS, remontarUm, convenioDoTurno, turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear, listaDoTurno, versaoDaLista, resumoDoTurno };
+module.exports = { MOTIVO_JUNTADA, SQL_LINHAS, remontarUm, convenioDoTurno, turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear, listaDoTurno, versaoDaLista, resumoDoTurno };
