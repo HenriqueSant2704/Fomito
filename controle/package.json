@@ -1,8 +1,8 @@
 {
-  "name": "fomito-controle",
+  "name": "neorq-controle",
   "version": "1.0.0",
   "private": true,
-  "description": "Controle de mensalidades do Fomito: os restaurantes, as faturas, os comprovantes e os lembretes (Miguel e Lucas)",
+  "description": "neorq Controle: clientes, cobrança, ganhos, gastos e investimentos de todos os sistemas da neorq (Miguel e Lucas)",
   "main": "src/servidor.js",
   "scripts": {
     "start": "node src/servidor.js",

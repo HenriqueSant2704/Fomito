@@ -1,4 +1,4 @@
-/* Gravações da tela Gastos e sobra. Entra no fim da equipe-api, então tudo aqui já passou pelo login. */
+/* Gravações da tela Ganhos e gastos. Entra no fim da equipe-api, então tudo aqui já passou pelo login. */
 const express = require('express');
 const db = require('./banco');
 const regras = require('./regras');
@@ -19,6 +19,13 @@ function dataOk(d) {
 }
 const quemOk = (q) => q === EQUIPE || SOCIOS.includes(q);
 const valorOk = (v, min) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= VALOR_MAX;
+
+/** Sistema do gasto ou do ganho: vazio = da neorq (geral). Devolve o número, null ou { erro } */
+async function lerSistema(v) {
+  if (v == null || v === '') return null;
+  const { rows } = await db.query('SELECT id FROM sistemas WHERE id = $1', [Number.isInteger(Number(v)) ? Number(v) : 0]);
+  return rows[0] ? rows[0].id : { erro: 'Escolha o sistema.' };
+}
 
 /** O que dá para mudar depois de cadastrado (nos dois tipos) */
 function dadosComuns(b, tipo) {
@@ -65,10 +72,12 @@ r.post('/gastos', rota(async (req, res) => {
   const anexo = arquivoDe(b.anexo); // vai para a primeira cobrança
   if (anexo?.erro) return recusa(res, anexo.erro);
   if (anexo && (b.tipo !== 'certo' || b.inicio > h)) return recusa(res, 'O anexo é de uma cobrança que já veio. Cadastre o gasto e anexe quando ela entrar.');
+  const sis = await lerSistema(b.sistema_id);
+  if (sis?.erro) return recusa(res, sis.erro);
   const { rows } = await db.query(
-    `INSERT INTO gastos (nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, nota, criado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-    [d.nome, d.categoria, b.tipo, b.tipo === 'certo' ? b.repete : null, d.valor, d.estimativa, d.estimativa_por, d.pago_por, b.inicio, d.nota, req.usuario.nome]);
+    `INSERT INTO gastos (nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, nota, criado_por, sistema_id, investimento)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+    [d.nome, d.categoria, b.tipo, b.tipo === 'certo' ? b.repete : null, d.valor, d.estimativa, d.estimativa_por, d.pago_por, b.inicio, d.nota, req.usuario.nome, sis, b.investimento === true]);
   if (anexo) {
     await lancarCertos(h);
     const { rows: ps } = await db.query('SELECT id FROM gasto_pagamentos WHERE gasto_id=$1 AND parcela=$2', [rows[0].id, b.inicio]);
@@ -84,8 +93,11 @@ r.put('/gastos/:id', rota(async (req, res) => {
   const d = dadosComuns(req.body || {}, g.tipo);
   if (d.erro) return recusa(res, d.erro);
   await lancarCertos(regras.hoje()); // o que já venceu entra com o valor de antes
-  await db.query('UPDATE gastos SET nome=$2, categoria=$3, valor=$4, estimativa=$5, estimativa_por=$6, pago_por=$7, nota=$8 WHERE id=$1',
-    [g.id, d.nome, d.categoria, d.valor, d.estimativa, d.estimativa_por, d.pago_por, d.nota]);
+  /* sistema e "é investimento" valem para o gasto inteiro (meses anteriores também); se não vierem, ficam como estão */
+  const b = req.body, sis = 'sistema_id' in b ? await lerSistema(b.sistema_id) : g.sistema_id;
+  if (sis?.erro) return recusa(res, sis.erro);
+  await db.query('UPDATE gastos SET nome=$2, categoria=$3, valor=$4, estimativa=$5, estimativa_por=$6, pago_por=$7, nota=$8, sistema_id=$9, investimento=$10 WHERE id=$1',
+    [g.id, d.nome, d.categoria, d.valor, d.estimativa, d.estimativa_por, d.pago_por, d.nota, sis, typeof b.investimento === 'boolean' ? b.investimento : g.investimento]);
   res.json({ ok: true });
 }));
 
@@ -170,6 +182,43 @@ for (const qual of ['anexo', 'comprovante']) r.get(`/pagamentos/:id/${qual}`, ro
 r.post('/pagamentos/:id/excluir', rota(async (req, res) => {
   const { rowCount } = await db.query('UPDATE gasto_pagamentos SET removido_em=now(), removido_por=$2 WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);
   if (!rowCount) return recusa(res, 'Cobrança não encontrada.', 404);
+  res.json({ ok: true });
+}));
+
+/* Ganhos avulsos: o que entra fora da mensalidade (implantação, treinamento...). Já contam no mês da data em que o dinheiro caiu */
+async function dadosGanho(b) {
+  const d = { descricao: texto(b.descricao, 120), valor: b.valor, data: b.data, nota: texto(b.nota, 300) || null, restaurante_id: null };
+  if (!d.descricao) return { erro: 'Escreva de onde veio o ganho.' };
+  if (!valorOk(d.valor, 0.01)) return { erro: 'Confira o valor.' };
+  if (!dataOk(d.data)) return { erro: 'Confira a data.' };
+  if (d.data > regras.hoje()) return { erro: 'A data não pode ser no futuro: anote quando o dinheiro cair.' };
+  d.sistema_id = await lerSistema(b.sistema_id);
+  if (d.sistema_id?.erro) return d.sistema_id;
+  if (b.restaurante_id) { /* veio de um cliente: o sistema é o dele */
+    const { rows } = await db.query('SELECT id, sistema_id FROM restaurantes WHERE id = $1', [Number(b.restaurante_id) || 0]);
+    if (!rows[0]) return { erro: 'Cliente não encontrado.' };
+    d.restaurante_id = rows[0].id; d.sistema_id = rows[0].sistema_id;
+  }
+  return d;
+}
+r.post('/ganhos', rota(async (req, res) => {
+  const d = await dadosGanho(req.body || {});
+  if (d.erro) return recusa(res, d.erro);
+  const { rows } = await db.query('INSERT INTO ganhos (data, descricao, valor, sistema_id, restaurante_id, nota, criado_por) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+    [d.data, d.descricao, d.valor, d.sistema_id, d.restaurante_id, d.nota, req.usuario.nome]);
+  res.json({ id: rows[0].id });
+}));
+r.put('/ganhos/:id', rota(async (req, res) => {
+  const d = await dadosGanho(req.body || {});
+  if (d.erro) return recusa(res, d.erro);
+  const { rowCount } = await db.query('UPDATE ganhos SET data=$2, descricao=$3, valor=$4, sistema_id=$5, restaurante_id=$6, nota=$7 WHERE id=$1 AND removido_em IS NULL',
+    [Number(req.params.id) || 0, d.data, d.descricao, d.valor, d.sistema_id, d.restaurante_id, d.nota]);
+  if (!rowCount) return recusa(res, 'Ganho não encontrado.', 404);
+  res.json({ ok: true });
+}));
+r.post('/ganhos/:id/excluir', rota(async (req, res) => {
+  const { rowCount } = await db.query('UPDATE ganhos SET removido_em=now(), removido_por=$2 WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);
+  if (!rowCount) return recusa(res, 'Ganho não encontrado.', 404);
   res.json({ ok: true });
 }));
 

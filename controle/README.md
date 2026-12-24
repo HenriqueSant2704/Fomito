@@ -1,7 +1,17 @@
-# Controle de mensalidades do Fomito
+# neorq Controle
 
-Sistema só do Miguel e do Lucas para cobrar a mensalidade dos restaurantes que usam o Fomito.
-Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, separados de todos os restaurantes.
+Sistema só do Miguel e do Lucas para gerir a neorq inteira: clientes, cobrança, ganhos, gastos e investimentos de todos os sistemas (Fomito, SocietyClub e os próximos).
+Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, separados de todos os clientes. Nasceu como o controle de mensalidades do Fomito; por isso a tabela dos clientes ainda se chama `restaurantes`.
+
+## Vários sistemas (24/12)
+
+- **Sistemas** (tabela `sistemas`): nome, como chama o cliente (restaurante, clube), começo do número da fatura (`FOM`, `SOC`), mensalidade sugerida e texto do lembrete. Fomito e SocietyClub já vêm prontos; os outros se criam na tela Sistemas ou em Novo cliente › Outro sistema.
+- **Cliente** (`restaurantes.sistema_id`): quem já existia ficou no Fomito. `externo_id` é o número dele no outro sistema, quando há ligação.
+- **Ligação com o outro sistema** (`src/ligacao.js`): cria, suspende, libera e troca a senha do administrador lá. Liga com as variáveis `<CODIGO>_URL` e `<CODIGO>_CHAVE`. Contrato e como ligar um sistema novo: `docs/ligacao-sistemas.md`.
+- **Ganhos** (tabela `ganhos`): o que entra fora da mensalidade, como implantação. **Investimento** é um gasto com a marca `investimento`.
+- **Resultado por sistema** = o que entrou menos gastos e investimentos dele. O que não é de um sistema só fica em neorq (geral). A **sobra é uma só**, da empresa inteira, e é ela que se divide entre os dois (decisão do Miguel, 24/12).
+- Marca: o Controle usa a da neorq; o cliente do Fomito continua vendo a do Fomito.
+- O banco só ganhou tabelas e colunas: a versão anterior do código continua funcionando com ele.
 
 ## Como ele se liga aos restaurantes
 
@@ -12,7 +22,7 @@ Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, se
 3. A página **Mensalidade** do painel do restaurante pede ao controle as faturas daquele restaurante e envia o comprovante para cá.
    Quem pede é o servidor do restaurante, nunca o navegador. Cada chave só enxerga as faturas do próprio restaurante.
 
-Endereços que o restaurante usa (cabeçalho `Authorization: Bearer <chave>`):
+Endereços que o restaurante usa (cabeçalho `Authorization: Bearer <chave>`). `/api/cliente/...` responde igual e é o que os próximos sistemas devem usar; `/api/restaurante/...` **não pode mudar**, porque os restaurantes no ar dependem dele:
 
 | Pedido | O que faz |
 |---|---|
@@ -46,7 +56,7 @@ Na fatura paga, "Cancelar fatura paga": para pagamento de teste ou lançado por 
 
 ## Atualiza sozinho (17/12)
 
-A tela busca as novidades a cada 20 segundos e ao voltar para a aba. Comprovante novo mostra um aviso ("Chegou comprovante de ...") e o número de comprovantes esperando aparece na aba do navegador, ex.: "(2) Fomito · Controle de mensalidades". Não atualiza com janela aberta, enquanto alguém digita ou na tela Regras da cobrança.
+A tela busca as novidades a cada 20 segundos e ao voltar para a aba. Comprovante novo mostra um aviso ("Chegou comprovante de ...") e o número de comprovantes esperando aparece na aba do navegador, ex.: "(2) neorq · Controle". Não atualiza com janela aberta, enquanto alguém digita ou na tela Regras da cobrança.
 
 ## Marcar como paga por vocês (17/12)
 
@@ -65,13 +75,13 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 - Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
 - O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
 
-## Gastos e sobra (23/12)
+## Ganhos e gastos (23/12, com ganhos e investimentos desde 24/12)
 
-Tela para saber quanto custa manter o Fomito e quanto sobra para o Miguel e para o Lucas em cada mês.
+Tela para saber quanto entra, quanto sai e quanto sobra para o Miguel e para o Lucas em cada mês.
 
 - **Valor certo** (ex.: domínio, R$ 40 por ano): todo mês, a cada 3 ou 6 meses, todo ano ou uma vez só. As cobranças entram sozinhas na data. Mudar o valor vale para os próximos; os que já entraram se corrigem um por um.
 - **Valor que varia** (ex.: Neon, Render): vocês anotam cada cobrança em "Anotar valor". Mês que acabou sem valor aparece em "Falta anotar" (se não cobraram nada, anote 0). "Costuma dar" só serve para a previsão do mês.
-- **Entrou** = mensalidades pagas, no mês em que o dinheiro caiu (data do pagamento), não no mês da fatura.
+- **Entrou** = mensalidades pagas, no mês em que o dinheiro caiu (data do pagamento), não no mês da fatura, mais os ganhos avulsos.
 - **Gasto anual**: conta 1/12 em cada mês (padrão) ou inteiro no mês da cobrança. Muda em "Mudar a divisão" e vale para todos os meses.
 - **Divisão**: metade para cada (padrão). A divisão nova vale do mês escolhido em diante. Quem paga um gasto do bolso (ou no cartão dele) recebe esse valor de volta, além da parte dele.
 - **A pagar e pago**: toda cobrança entra "a pagar", porque no cartão de crédito só se paga no mês seguinte. "Marcar como pago" guarda o dia, o valor que saiu de verdade, quem pagou e o comprovante (opcional). A sobra conta o gasto no mês da cobrança, pago ou não; "Pago de verdade no mês" conta só o que já foi pago, no dia do pagamento.

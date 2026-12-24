@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const db = require('./banco');
 const regras = require('./regras');
 const gastos = require('./gastos');
+const ligacao = require('./ligacao');
 const { mostrarArquivo } = require('./arquivos');
 const { novaChave, TIPOS: TIPOS_COMP, confere, LIMITE: LIMITE_COMP } = require('./restaurante-api');
 
@@ -101,8 +102,9 @@ r.get('/tudo', async (req, res, next) => {
   try {
     await regras.gerarFaturas();
     const rg = await regras.lerRegras();
-    const [rests, fats, recs, lembs] = await Promise.all([
-      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, dia_vencimento, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
+    const [sistemas, rests, fats, recs, lembs] = await Promise.all([
+      regras.lerSistemas(),
+      db.query('SELECT id, sistema_id, externo_id, suspenso_em, suspenso_por, suspenso_motivo, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, dia_vencimento, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
       db.query(`SELECT id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
                   confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo, pago_por_nos, origem, criado_em, criado_por, nota,
                   cancelada_em, cancelada_por, cancelada_motivo, cancelada_junto FROM faturas ORDER BY referencia`),
@@ -118,6 +120,7 @@ r.get('/tudo', async (req, res, next) => {
     const dinheiro = await gastos.ler(h, faturas, rg.gasto_repartir);
     res.json({
       hoje: h, eu: req.usuario.nome, regras: rg, dinheiro,
+      sistemas: sistemas.map((s) => ({ ...s, ligado: ligacao.ligado(s.codigo) })),
       restaurantes: rests.rows.map((x) => ({ ...x, faturas: faturas.filter((f) => f.restaurante_id === x.id) })),
     });
   } catch (e) { next(e); }
@@ -133,7 +136,7 @@ function dadosRestaurante(b) {
   const nome = String(b.nome || '').trim();
   const valor = Number(b.valor);
   const inicio = String(b.inicio || '');
-  if (!nome) return { erro: 'Falta o nome do restaurante.' };
+  if (!nome) return { erro: 'Falta o nome do cliente.', campo: 'nome' };
   if (!(valor > 0 && valor <= VALOR_MAX)) return { erro: 'Valor da mensalidade inválido.' };
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(inicio)) return { erro: 'Mês da primeira mensalidade inválido.' };
   /* Promoção: valor vazio ou 0 = sem promoção */
@@ -152,16 +155,153 @@ function dadosRestaurante(b) {
   };
 }
 
+const acharSistema = async (id) => (await regras.lerSistemas()).find((x) => x.id === Number(id));
+/** O que o outro sistema precisa para criar o cliente lá (contrato em docs/ligacao-sistemas.md) */
+const paraCriarLa = (id, d, n) => ({
+  referencia: String(id), nome: d.nome, cidade: d.cidade, endereco: String(n.endereco || '').trim(), cor: String(n.cor || '').trim(),
+  admin_nome: d.responsavel, admin_email: String(n.admin_email || '').trim(),
+});
+/** Erro da ligação vira a mensagem dela; qualquer outro segue para o tratamento geral */
+const erroDaLigacao = (res, next) => (e) => (e instanceof ligacao.ErroLigacao ? res.status(e.status).json({ erro: e.message, campo: e.campo }) : next(e));
+
+/* Cadastrar cliente. sistema_id vazio = Fomito (como antes). Quando o sistema é ligado ao Controle:
+   - no_sistema { endereco, cor, admin_email }: já cria lá. Se ele RECUSAR, nada é cadastrado aqui; se NÃO RESPONDER, o cliente fica
+     cadastrado e dá para criar depois na ficha dele (repetir não duplica: a referência é a mesma).
+   - externo_id: o cliente já existe lá, só liga os dois. */
 r.post('/restaurantes', async (req, res, next) => {
+  const b = req.body || {}, d = dadosRestaurante(b);
+  if (d.erro) return res.status(400).json(d);
+  let c;
   try {
-    const d = dadosRestaurante(req.body || {});
+    const sis = await acharSistema(b.sistema_id ?? 1);
+    if (!sis) return res.status(400).json({ erro: 'Escolha o sistema que o cliente vai usar.' });
+    const la = b.no_sistema && typeof b.no_sistema === 'object' ? b.no_sistema : null, ext = b.externo_id ? String(b.externo_id).slice(0, 40) : null;
+    if ((la || ext) && !ligacao.ligado(sis.codigo)) return res.status(409).json({ erro: `O ${sis.nome} ainda não está ligado ao Controle.` });
+    const k = sis.codigo === 'fomito' ? novaChave(sis.codigo) : null; // nos outros, a chave nasce quando pedirem na ficha
+    c = await db.pool.connect();
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      `INSERT INTO restaurantes (nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_hash, chave_fim, promo_valor, promo_meses, dia_vencimento, sistema_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, k?.hash ?? null, k?.fim ?? null, d.promo_valor, d.promo_meses, d.dia_vencimento, sis.id]);
+    const id = rows[0].id, resp = { id, chave: k?.chave };
+    if (la || ext) {
+      try {
+        const x = la ? await ligacao.criar(sis, paraCriarLa(id, d, la)) : await ligarExistente(sis, ext, id);
+        await c.query('UPDATE restaurantes SET externo_id = $2 WHERE id = $1', [id, x.cliente.id]);
+        resp.primeiro_acesso = x.primeiro_acesso;
+      } catch (e) {
+        if (!(e instanceof ligacao.ErroLigacao) || e.certeza) throw e;
+        resp.aviso = `${d.nome} foi cadastrado aqui, mas ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)} Depois, abra a ficha dele e conclua a ligação.`;
+      }
+    }
+    await c.query('COMMIT');
+    res.json(resp);
+  } catch (e) {
+    await c?.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') return res.status(409).json({ erro: 'Este cliente já está ligado a outro cadastro do Controle.' });
+    erroDaLigacao(res, next)(e);
+  } finally { c?.release(); }
+});
+
+/* Liga um cliente que já existe no outro sistema. Se ele já aponta para outro cadastro nosso que existe, recusa */
+async function ligarExistente(sis, ext, id) {
+  const la = (await ligacao.listar(sis)).find((x) => x.id === ext);
+  if (!la) throw new ligacao.ErroLigacao(404, `Este cliente não existe no ${sis.nome}.`, { certeza: true });
+  if (la.referencia && la.referencia !== String(id)) {
+    const { rows } = await db.query('SELECT nome FROM restaurantes WHERE id::text = $1 AND externo_id = $2', [la.referencia, ext]);
+    if (rows[0]) throw new ligacao.ErroLigacao(409, `Ele já está ligado ao cadastro ${rows[0].nome}.`, { certeza: true });
+  }
+  return { ...(await ligacao.ligarReferencia(sis, ext, String(id))), primeiro_acesso: null };
+}
+
+/* Os clientes que existem no outro sistema, com os números (títulos, pessoas...). Pedido à parte: se ele estiver fora, o resto da tela abre */
+r.get('/sistemas/:id/clientes', async (req, res, next) => {
+  try {
+    const sis = await acharSistema(req.params.id);
+    if (!sis) return res.status(404).json({ erro: 'Sistema não encontrado.' });
+    res.json({ clientes: await ligacao.listar(sis) });
+  } catch (e) { erroDaLigacao(res, next)(e); }
+});
+
+/* Ações no outro sistema, pela ficha do cliente */
+const noSistema = (fn) => async (req, res, next) => {
+  try {
+    const { rows } = await db.query('SELECT * FROM restaurantes WHERE id = $1', [Number(req.params.id) || 0]);
+    if (!rows[0]) return res.status(404).json({ erro: 'Cliente não encontrado.' });
+    await fn(req, res, rows[0], await acharSistema(rows[0].sistema_id));
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ erro: 'Este cliente já está ligado a outro cadastro do Controle.' });
+    erroDaLigacao(res, next)(e);
+  }
+};
+const precisaLigado = (res, cli, sis) => { if (cli.externo_id) return true; res.status(409).json({ erro: `Este cliente ainda não está no ${sis.nome}.` }); return false; };
+r.post('/restaurantes/:id/no-sistema/criar', noSistema(async (req, res, cli, sis) => {
+  if (cli.externo_id) return res.status(409).json({ erro: `Este cliente já está no ${sis.nome}.` });
+  const x = await ligacao.criar(sis, paraCriarLa(cli.id, cli, req.body || {}));
+  await db.query('UPDATE restaurantes SET externo_id = $2 WHERE id = $1', [cli.id, x.cliente.id]);
+  res.json({ primeiro_acesso: x.primeiro_acesso });
+}));
+r.post('/restaurantes/:id/no-sistema/ligar', noSistema(async (req, res, cli, sis) => {
+  if (cli.externo_id) return res.status(409).json({ erro: `Este cliente já está no ${sis.nome}.` });
+  const x = await ligarExistente(sis, String(req.body?.externo_id || ''), cli.id);
+  await db.query('UPDATE restaurantes SET externo_id = $2 WHERE id = $1', [cli.id, x.cliente.id]);
+  res.json({ ok: true });
+}));
+r.post('/restaurantes/:id/no-sistema/suspender', noSistema(async (req, res, cli, sis) => {
+  const motivo = String(req.body?.motivo || '').trim().slice(0, 300);
+  if (!motivo) return res.status(400).json({ erro: 'Escreva o motivo.' });
+  if (!precisaLigado(res, cli, sis)) return;
+  await ligacao.suspender(sis, cli.externo_id);
+  await db.query('UPDATE restaurantes SET suspenso_em = now(), suspenso_por = $2, suspenso_motivo = $3 WHERE id = $1', [cli.id, req.usuario.nome, motivo]);
+  res.json({ ok: true });
+}));
+r.post('/restaurantes/:id/no-sistema/reativar', noSistema(async (req, res, cli, sis) => {
+  if (!precisaLigado(res, cli, sis)) return;
+  await ligacao.reativar(sis, cli.externo_id);
+  await db.query('UPDATE restaurantes SET suspenso_em = NULL, suspenso_por = NULL, suspenso_motivo = NULL WHERE id = $1', [cli.id]);
+  res.json({ ok: true });
+}));
+/* A senha nova só passa por aqui: não é guardada nem anotada em lugar nenhum */
+r.post('/restaurantes/:id/no-sistema/nova-senha', noSistema(async (req, res, cli, sis) => {
+  if (!precisaLigado(res, cli, sis)) return;
+  res.json({ primeiro_acesso: await ligacao.novaSenha(sis, cli.externo_id) });
+}));
+
+/* ---------- Sistemas da empresa ---------- */
+function dadosSistema(b) {
+  const t = (v, max) => String(v ?? '').trim().slice(0, max);
+  const d = { nome: t(b.nome, 40), um: t(b.cliente_um, 30).toLowerCase(), varios: t(b.cliente_varios, 30).toLowerCase(), texto: t(b.texto_lembrete, 2000), valor: b.valor_padrao == null || b.valor_padrao === '' ? null : Number(b.valor_padrao) };
+  if (!d.nome) return { erro: 'Escreva o nome do sistema.' };
+  if (!d.um || !d.varios) return { erro: 'Diga como vocês chamam o cliente deste sistema, no singular e no plural.' };
+  if (d.valor !== null && !(d.valor > 0 && d.valor <= VALOR_MAX)) return { erro: 'Confira a mensalidade sugerida.' };
+  return d;
+}
+const semAcento = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+r.post('/sistemas', async (req, res, next) => {
+  try {
+    const d = dadosSistema(req.body || {});
     if (d.erro) return res.status(400).json(d);
-    const k = novaChave();
+    const codigo = semAcento(d.nome);
+    if (!codigo) return res.status(400).json({ erro: 'O nome precisa ter letras ou números.' });
+    /* começo do número da fatura: 3 letras do nome, sem repetir o de outro sistema */
+    const usados = new Set((await regras.lerSistemas()).map((x) => x.prefixo)), base = codigo.toUpperCase().slice(0, 3).padEnd(3, 'X');
+    let prefixo = base; for (let i = 2; usados.has(prefixo); i++) prefixo = base + i;
     const { rows } = await db.query(
-      `INSERT INTO restaurantes (nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_hash, chave_fim, promo_valor, promo_meses, dia_vencimento)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, k.hash, k.fim, d.promo_valor, d.promo_meses, d.dia_vencimento]);
-    res.json({ id: rows[0].id, chave: k.chave });
+      `INSERT INTO sistemas (codigo, nome, cliente_um, cliente_varios, prefixo, valor_padrao, texto_lembrete, criado_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (codigo) DO NOTHING RETURNING id`, [codigo, d.nome, d.um, d.varios, prefixo, d.valor, d.texto, req.usuario.nome]);
+    if (!rows[0]) return res.status(409).json({ erro: 'Já existe um sistema com esse nome.' });
+    res.json({ id: rows[0].id });
+  } catch (e) { next(e); }
+});
+r.put('/sistemas/:id', async (req, res, next) => {
+  try {
+    const d = dadosSistema(req.body || {});
+    if (d.erro) return res.status(400).json(d);
+    const { rowCount } = await db.query('UPDATE sistemas SET nome=$2, cliente_um=$3, cliente_varios=$4, valor_padrao=$5, texto_lembrete=$6 WHERE id=$1',
+      [Number(req.params.id) || 0, d.nome, d.um, d.varios, d.valor, d.texto]);
+    if (!rowCount) return res.status(404).json({ erro: 'Sistema não encontrado.' });
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 
@@ -175,7 +315,7 @@ r.put('/restaurantes/:id', async (req, res, next) => {
     const { rowCount } = await db.query(
       `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, promo_valor=$8, promo_meses=$9, dia_vencimento=$10 WHERE id=$1`,
       [id, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.promo_valor, d.promo_meses, d.dia_vencimento]);
-    if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    if (!rowCount) return res.status(404).json({ erro: 'Cliente não encontrado.' });
     await regras.revalorizarAbertas(id);
     res.json({ ok: true });
   } catch (e) { next(e); }
@@ -193,12 +333,12 @@ r.post('/restaurantes/:id/cancelar', async (req, res, next) => {
     const { rows } = await c.query(
       `UPDATE restaurantes SET ativo=false, cancelado_em=now(), cancelado_por=$2, cancelado_motivo=$3 WHERE id=$1 AND ativo RETURNING id`,
       [id, req.usuario.nome, motivo]);
-    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este restaurante já está cancelado.' }); }
+    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este cliente já está cancelado.' }); }
     const h = regras.hoje();
     const { rowCount } = await c.query(
       `UPDATE faturas SET estado='cancelada', cancelada_em=now(), cancelada_por=$2, cancelada_motivo=$3, cancelada_junto=true
         WHERE restaurante_id=$1 AND estado='aberta' AND (vencimento >= $4 OR $5)`,
-      [id, req.usuario.nome, 'Restaurante cancelado: ' + motivo, h, b.cancelar_vencidas === true]);
+      [id, req.usuario.nome, 'Cliente cancelado: ' + motivo, h, b.cancelar_vencidas === true]);
     await c.query('COMMIT');
     res.json({ ok: true, faturas_canceladas: rowCount });
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); next(e); } finally { c.release(); }
@@ -215,7 +355,7 @@ r.post('/restaurantes/:id/reativar', async (req, res, next) => {
     const { rows } = await c.query(
       `UPDATE restaurantes SET ativo=true, cobrar_desde=$2, cancelado_em=NULL, cancelado_por=NULL, cancelado_motivo=NULL WHERE id=$1 AND NOT ativo RETURNING id`,
       [id, desde]);
-    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este restaurante já está ativo.' }); }
+    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este cliente já está ativo.' }); }
     await c.query(
       `UPDATE faturas SET estado='aberta', cancelada_em=NULL, cancelada_por=NULL, cancelada_motivo=NULL, cancelada_junto=false
         WHERE restaurante_id=$1 AND estado='cancelada' AND cancelada_junto AND referencia >= $2`, [id, desde]);
@@ -228,10 +368,11 @@ r.post('/restaurantes/:id/reativar', async (req, res, next) => {
 /* Chave nova: a antiga para de funcionar na hora */
 r.post('/restaurantes/:id/chave', async (req, res, next) => {
   try {
-    const k = novaChave();
+    const { rows: sx } = await db.query('SELECT s.codigo FROM restaurantes r JOIN sistemas s ON s.id = r.sistema_id WHERE r.id = $1', [Number(req.params.id) || 0]);
+    const k = novaChave(sx[0]?.codigo);
     const { rowCount } = await db.query('UPDATE restaurantes SET chave_hash=$2, chave_fim=$3 WHERE id=$1',
       [Number(req.params.id) || 0, k.hash, k.fim]);
-    if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    if (!rowCount) return res.status(404).json({ erro: 'Cliente não encontrado.' });
     res.json({ chave: k.chave });
   } catch (e) { next(e); }
 });
@@ -254,7 +395,7 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
     let venc = dataValida(b.vencimento) ? b.vencimento : null; // sem data: o dia do restaurante (abaixo)
     const nota = b.nota ? String(b.nota).trim().slice(0, 300) || null : null;
     const { rows: rs } = await db.query('SELECT id, dia_vencimento FROM restaurantes WHERE id = $1', [id]);
-    if (!rs[0]) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    if (!rs[0]) return res.status(404).json({ erro: 'Cliente não encontrado.' });
     if (!dataValida(b.vencimento)) venc = regras.vencimentoDe(ref, regras.diaDo(rs[0], rg));
     await regras.gerarFaturas(id); // as automáticas que já deviam existir entram antes da conferência
     const { rows: ex } = await db.query('SELECT id, estado FROM faturas WHERE restaurante_id = $1 AND referencia = $2', [id, ref]);
@@ -303,7 +444,7 @@ r.post('/faturas/:id/cancelar', async (req, res, next) => {
     if (paga) {
       const { rows: us } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
       if (!req.body?.senha || !us[0] || !(await bcrypt.compare(String(req.body.senha).slice(0, 200), us[0].senha_hash)))
-        return res.status(400).json({ erro: 'Para cancelar uma fatura paga, digite a sua senha (a de entrar no controle).', pede_senha: true });
+        return res.status(400).json({ erro: 'Para cancelar uma fatura paga, digite a sua senha (a de entrar no Controle).', pede_senha: true });
     }
     const { rows } = await db.query(
       `UPDATE faturas SET estado='cancelada', cancelada_em=now(), cancelada_por=$2, cancelada_motivo=$3 WHERE id=$1 AND estado=$4 RETURNING id`,
@@ -364,7 +505,7 @@ r.post('/faturas/:id/pagar', jsonComprovante, async (req, res, next) => {
        WHERE id=$1 AND estado='aberta' RETURNING id`,
       [Number(req.params.id) || 0, arquivo, String(nome || 'comprovante').slice(0, 120), tipo, data_pagamento,
         observacao ? String(observacao).trim().slice(0, 300) || null : null, req.usuario.nome]);
-    if (!rows[0]) return res.status(409).json({ erro: 'Só dá para marcar como paga uma fatura em aberto ou vencida. Se o restaurante já mandou o comprovante, use Confirmar.' });
+    if (!rows[0]) return res.status(409).json({ erro: 'Só dá para marcar como paga uma fatura em aberto ou vencida. Se o cliente já mandou o comprovante, use Confirmar.' });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -387,27 +528,28 @@ r.put('/regras', async (req, res, next) => {
       dia: int(b.dia_vencimento, 1, 28), fat: int(b.dias_fatura, 1, 60), avi: int(b.dias_aviso, 1, 60),
       dep: int(b.lembrete_depois, 0, 30), cada: int(b.lembrete_cada, 1, 30), max: int(b.lembrete_max, 0, 20),
     };
-    const valor = Number(b.valor_padrao);
+    /* Mensalidade sugerida e texto do lembrete agora ficam em cada sistema; se não vierem, estes (da versão anterior) ficam como estão */
+    const atual = await regras.lerRegras();
+    const valor = b.valor_padrao == null ? atual.valor_padrao : Number(b.valor_padrao);
     if (Object.values(v).some((x) => x === null) || !(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Confira os números das regras.' });
     /* Trocar o Pix (para onde os restaurantes mandam o dinheiro) pede a senha de quem está entrado (17/12, varredura) */
-    const atual = await regras.lerRegras();
     const pix = { tipo: String(b.pix_tipo || 'Telefone').slice(0, 40), chave: String(b.pix_chave || '').slice(0, 120), nome: String(b.pix_nome || '').slice(0, 120) };
     if (pix.tipo !== atual.pix_tipo || pix.chave !== atual.pix_chave || pix.nome !== atual.pix_nome) {
       const { rows: us } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
       if (!b.senha || !us[0] || !(await bcrypt.compare(String(b.senha).slice(0, 200), us[0].senha_hash)))
-        return res.status(400).json({ erro: 'Para trocar o Pix, digite a sua senha (a de entrar no controle).', pede_senha: true });
+        return res.status(400).json({ erro: 'Para trocar o Pix, digite a sua senha (a de entrar no Controle).', pede_senha: true });
     }
     await db.query(
       `UPDATE regras SET dia_vencimento=$1, dias_fatura=$2, dias_aviso=$3, lembrete_depois=$4, lembrete_cada=$5,
          lembrete_max=$6, valor_padrao=$7, pix_tipo=$8, pix_chave=$9, pix_nome=$10, texto_lembrete=$11 WHERE id=1`,
-      [v.dia, v.fat, v.avi, v.dep, v.cada, v.max, valor, pix.tipo, pix.chave, pix.nome, String(b.texto_lembrete || '').slice(0, 2000)]);
+      [v.dia, v.fat, v.avi, v.dep, v.cada, v.max, valor, pix.tipo, pix.chave, pix.nome, b.texto_lembrete == null ? atual.texto_lembrete : String(b.texto_lembrete).slice(0, 2000)]);
     if (pix.tipo !== atual.pix_tipo || pix.chave !== atual.pix_chave || pix.nome !== atual.pix_nome)
       console.log(`Pix da mensalidade trocado por ${req.usuario.nome}: ${pix.tipo} ${pix.chave} (${pix.nome})`);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
 
-/* Gastos, anotações de valor e divisão da sobra (já com login) */
+/* Ganhos, gastos, investimentos e divisão da sobra (já com login) */
 r.use(require('./gastos-api').router);
 
 module.exports = { router: r, COOKIE };

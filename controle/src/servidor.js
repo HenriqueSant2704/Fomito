@@ -1,5 +1,5 @@
-/* Controle de mensalidades do Fomito (Miguel e Lucas).
-   Um sistema só, com banco próprio, separado dos restaurantes. Cada restaurante conversa com ele pela chave dele. */
+/* neorq Controle (Miguel e Lucas): clientes, cobrança, ganhos, gastos e investimentos de todos os sistemas da empresa.
+   Um sistema só, com banco próprio, separado dos clientes. O sistema de cada cliente conversa com ele pela chave dele. */
 require('dotenv').config();
 process.env.TZ ||= 'America/Sao_Paulo';
 
@@ -21,8 +21,8 @@ app.use((req, res, next) => {
 app.use(cookieParser());
 
 app.get('/saude', (req, res) => res.json({ ok: true }));
-/* Sistemas dos restaurantes (com a chave deles) */
-app.use('/api/restaurante', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./restaurante-api').router);
+/* Sistemas dos clientes (com a chave deles). /api/restaurante é o endereço que o Fomito já usa: não mudar */
+app.use(['/api/restaurante', '/api/cliente'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./restaurante-api').router);
 /* Tela do controle (com login) */
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./equipe-api').router);
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
@@ -50,7 +50,7 @@ async function criarAcessos() {
 async function ligar(porta = process.env.PORT || 3100) {
   await db.prepararBanco();
   await criarAcessos();
-  return new Promise((ok) => { const s = app.listen(porta, () => { console.log(`Controle do Fomito rodando na porta ${s.address().port}`); ok(s); }); });
+  return new Promise((ok) => { const s = app.listen(porta, () => { console.log(`neorq Controle rodando na porta ${s.address().port}`); ok(s); }); });
 }
 
 if (require.main === module) ligar().catch((e) => { console.error('\n  Não foi possível ligar o controle:', e.message, '\n'); process.exit(1); });
