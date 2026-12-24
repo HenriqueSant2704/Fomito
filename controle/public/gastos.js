@@ -2,7 +2,7 @@
    As contas vêm prontas do servidor (D.dinheiro, feitas em src/gastos.js); aqui só mostra e grava.
    O app.js chama telaGastos(...) e passa as ferramentas dele (janelas, painel lateral, avisos...). */
 window.telaGastos = (C) => {
-  const { $, esc, brl, br, svg, seg, nomeRef, mesDeAno, curtoRef, proxRef, nomeS, acharR, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
+  const { $, esc, brl, br, svg, seg, nomeRef, mesDeAno, curtoRef, proxRef, nomeS, acharR, dinheiro, plural, num: reais, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
   const M = () => C.dados().dinheiro, hoje = () => C.dados().hoje, refHoje = () => hoje().slice(0, 7);
   let mes = null; // mês aberto na tela (null = o de agora)
   let aba = 'lanc'; // parte aberta: lanc (lançamentos), contas (a pagar e fixos), socios ou meses
@@ -16,12 +16,6 @@ window.telaGastos = (C) => {
   const acharP = (id) => { for (const g of M().gastos) { const p = g.pagamentos.find((x) => x.id === +id); if (p) return { g, p }; } return null; };
   const somaRef = (r, n) => { for (let i = 0; i < n; i++) r = proxRef(r); return r; };
   const diasMes = (r) => new Date(Date.UTC(+r.slice(0, 4), +r.slice(5), 0)).getUTCDate();
-  /** Lê o valor digitado: aceita 3,70 · 3.70 · 1.234,56 · R$ 40. Texto errado = NaN */
-  function reais(v) {
-    v = String(v || '').replace(/R\$|\s/g, '');
-    if (/^\d+([.,]\d{1,2})?$/.test(v)) return parseFloat(v.replace(',', '.'));
-    return /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(v) ? parseFloat(v.replace(/\./g, '').replace(',', '.')) : NaN;
-  }
   const porMes = (g) => g.valor / REPETE[g.repete][2];
   /** Cobrança que ainda não foi paga (a de valor 0 é "não cobraram nada") */
   const devendo = (p) => !p.pago_em && p.valor > 0;

@@ -26,6 +26,13 @@ function vencimentoDe(ref, dia) {
   const ultimo = new Date(a, m, 0).getDate();
   return `${ref}-${String(Math.min(dia, ultimo)).padStart(2, '0')}`;
 }
+/** Data de verdade "AAAA-MM-DD" (recusa 2026-02-30) de 2020 em diante: ano 0026 é erro de digitação, e o dinheiro sumiria das contas */
+const DATA_MIN = '2020-01-01';
+function dataValida(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < DATA_MIN) return false;
+  const t = new Date(d + 'T12:00:00Z');
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+}
 const diasEntre = (de, ate) => Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 864e5);
 
 /** Quantos meses de "de" até "ate" (ambos "AAAA-MM") */
@@ -115,4 +122,4 @@ function faturaParaRestaurante(f, prefixo) {
   };
 }
 
-module.exports = { lerSistemas, diaDo, mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
+module.exports = { lerSistemas, diaDo, mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, dataValida, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
