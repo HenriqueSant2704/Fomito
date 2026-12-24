@@ -2,9 +2,11 @@
 const express = require('express');
 const db = require('./banco');
 const regras = require('./regras');
+const { lerAnexo, mostrarArquivo } = require('./arquivos');
 const { SOCIOS, EQUIPE, CATEGORIAS, REPETE, lancarCertos } = require('./gastos');
 
 const r = express.Router();
+r.use(express.json({ limit: '12mb' })); // quem leva anexo chega aqui sem ter sido lido (ver COM_ARQUIVO na equipe-api)
 const VALOR_MAX = 100000, DATA_MIN = '2020-01-01';
 const rota = (fn) => (req, res, next) => fn(req, res).catch(next);
 const recusa = (res, erro, status = 400) => res.status(status).json({ erro });
@@ -33,6 +35,14 @@ function dadosComuns(b, tipo) {
   }
   return d;
 }
+/** Grava ou tira o anexo de um pagamento. undefined = não mexe; null = tira */
+async function gravarAnexo(pagId, a) {
+  if (a === undefined) return;
+  await db.query('UPDATE gasto_pagamentos SET anexo=$2, anexo_nome=$3, anexo_tipo=$4 WHERE id=$1', [pagId, a?.dados ?? null, a?.nome ?? null, a?.tipo ?? null]);
+}
+/** O anexo do pedido: undefined (não veio), null (tirar), { dados... } ou { erro } */
+const anexoDe = (b) => (b.anexo == null ? b.anexo : lerAnexo(b.anexo));
+
 async function acharGasto(id) {
   const { rows } = await db.query('SELECT * FROM gastos WHERE id = $1 AND excluido_em IS NULL', [Number(id) || 0]);
   return rows[0];
@@ -47,10 +57,18 @@ r.post('/gastos', rota(async (req, res) => {
   if (!dataOk(b.inicio)) return recusa(res, 'Confira a data.');
   if (b.tipo === 'varia' && b.inicio > h) return recusa(res, 'A data de quando começou não pode ser no futuro.');
   if (+b.inicio.slice(0, 4) > +h.slice(0, 4) + 2) return recusa(res, 'Confira o ano da data.');
+  const anexo = anexoDe(b); // vai para o primeiro pagamento
+  if (anexo?.erro) return recusa(res, anexo.erro);
+  if (anexo && (b.tipo !== 'certo' || b.inicio > h)) return recusa(res, 'O anexo é de um pagamento já feito. Cadastre o gasto e anexe quando pagar.');
   const { rows } = await db.query(
     `INSERT INTO gastos (nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, nota, criado_por)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
     [d.nome, d.categoria, b.tipo, b.tipo === 'certo' ? b.repete : null, d.valor, d.estimativa, d.estimativa_por, d.pago_por, b.inicio, d.nota, req.usuario.nome]);
+  if (anexo) {
+    await lancarCertos(h);
+    const { rows: ps } = await db.query('SELECT id FROM gasto_pagamentos WHERE gasto_id=$1 AND parcela=$2', [rows[0].id, b.inicio]);
+    await gravarAnexo(ps[0].id, anexo);
+  }
   res.json({ id: rows[0].id });
 }));
 
@@ -100,19 +118,26 @@ r.post('/gastos/:id/pagamentos', rota(async (req, res) => {
   const g = await acharGasto(req.params.id);
   if (!g) return recusa(res, 'Gasto não encontrado.', 404);
   if (g.tipo !== 'varia') return recusa(res, 'Este gasto se lança sozinho. Para corrigir um valor, edite o pagamento dele.', 409);
-  const d = dadosPagamento(req.body || {});
-  if (d.erro) return recusa(res, d.erro);
+  const d = dadosPagamento(req.body || {}), anexo = anexoDe(req.body || {});
+  if (d.erro || anexo?.erro) return recusa(res, d.erro || anexo.erro);
   const { rows } = await db.query('INSERT INTO gasto_pagamentos (gasto_id, data, valor, pago_por, nota, criado_por) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
     [g.id, d.data, d.valor, d.pago_por, d.nota, req.usuario.nome]);
+  await gravarAnexo(rows[0].id, anexo);
   res.json({ id: rows[0].id });
 }));
 r.put('/pagamentos/:id', rota(async (req, res) => {
-  const d = dadosPagamento(req.body || {});
-  if (d.erro) return recusa(res, d.erro);
+  const d = dadosPagamento(req.body || {}), anexo = anexoDe(req.body || {});
+  if (d.erro || anexo?.erro) return recusa(res, d.erro || anexo.erro);
   const { rowCount } = await db.query('UPDATE gasto_pagamentos SET data=$2, valor=$3, pago_por=$4, nota=$5 WHERE id=$1 AND removido_em IS NULL',
     [Number(req.params.id) || 0, d.data, d.valor, d.pago_por, d.nota]);
   if (!rowCount) return recusa(res, 'Pagamento não encontrado.', 404);
+  await gravarAnexo(Number(req.params.id), anexo);
   res.json({ ok: true });
+}));
+r.get('/pagamentos/:id/anexo', rota(async (req, res) => {
+  const { rows } = await db.query('SELECT anexo, anexo_tipo FROM gasto_pagamentos WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0]);
+  if (!rows[0]?.anexo) return res.sendStatus(404);
+  mostrarArquivo(res, rows[0].anexo, rows[0].anexo_tipo);
 }));
 r.post('/pagamentos/:id/excluir', rota(async (req, res) => {
   const { rowCount } = await db.query('UPDATE gasto_pagamentos SET removido_em=now(), removido_por=$2 WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);

@@ -2,7 +2,7 @@
    As contas vêm prontas do servidor (D.dinheiro, feitas em src/gastos.js); aqui só mostra e grava.
    O app.js chama telaGastos(...) e passa as ferramentas dele (janelas, painel lateral, avisos...). */
 window.telaGastos = (C) => {
-  const { $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render } = C;
+  const { $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
   const M = () => C.dados().dinheiro, hoje = () => C.dados().hoje, refHoje = () => hoje().slice(0, 7);
   let mes = null; // mês aberto na tela (null = o de agora)
 
@@ -109,7 +109,7 @@ window.telaGastos = (C) => {
       ${g.nota ? `<div class="aviso lj">${svg('mao')}<span>${esc(g.nota)}</span></div>` : ''}
       <div class="dados">${dados.map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b>${c ? `<small>${c}</small>` : ''}</div>`).join('')}</div>
       <h3 style="font-size:15px;margin:20px 0 4px">Pagamentos</h3>
-      ${g.pagamentos.length ? g.pagamentos.map((p) => `<div class="acao"><div class="acao__info"><b class="num">${brl(p.valor)}</b><span>${br(p.data)} · ${esc(quem(p.pago_por))} · ${p.sozinho ? 'entrou sozinho' : 'anotado por ' + esc(p.criado_por)}${p.nota ? '<br>' + esc(p.nota) : ''}</span></div><button class="btn peq fant" data-gpag="${p.id}">${svg('editar')}Corrigir</button></div>`).join('') : `<p class="fraco">${certo ? 'O primeiro entra sozinho em ' + br(g.inicio) + '.' : 'Quando a cobrança vier, clique em Anotar valor.'}</p>`}
+      ${g.pagamentos.length ? g.pagamentos.map((p) => `<div class="acao"><div class="acao__info"><b class="num">${brl(p.valor)}</b><span>${br(p.data)} · ${esc(quem(p.pago_por))} · ${p.sozinho ? 'entrou sozinho' : 'anotado por ' + esc(p.criado_por)}${p.nota ? '<br>' + esc(p.nota) : ''}</span></div>${p.anexo_nome ? `<a class="btn peq" href="/api/pagamentos/${p.id}/anexo" target="_blank" rel="noopener" title="${esc(p.anexo_nome)}">${svg('clip')}Ver anexo</a>` : `<button class="btn peq fant" data-gpag="${p.id}">${svg('clip')}Anexar</button>`}<button class="btn peq fant" data-gpag="${p.id}">${svg('editar')}Corrigir</button></div>`).join('') : `<p class="fraco">${certo ? 'O primeiro entra sozinho em ' + br(g.inicio) + '.' : 'Quando a cobrança vier, clique em Anotar valor.'}</p>`}
      </div>
      <div class="gaveta__pe">${!certo && !enc ? `<button class="btn pri" data-ganotar="${g.id}">${svg('mais', 2.2)}Anotar valor</button>` : ''}<button class="btn" data-geditar="${g.id}">${svg('editar')}Editar</button>
       ${enc ? `<button class="btn" data-greabrir="${g.id}">Voltar a usar</button>` : !certo || g.proximo ? `<button class="btn" data-gfim="encerrar" data-id="${g.id}">Encerrar</button>` : ''}<button class="btn nao" data-gfim="excluir" data-id="${g.id}">Excluir</button></div>`, 'g' + g.id);
@@ -120,6 +120,15 @@ window.telaGastos = (C) => {
   const opcoes = (lista, atual) => lista.map(([v, t, info]) => `<option value="${esc(v)}" ${String(v) === String(atual) ? 'selected' : ''}${info ? ` data-info="${esc(info)}"` : ''}>${esc(t)}</option>`).join('');
   const campo = (id, rot, html, inteiro) => `<div${inteiro ? ' class="inteiro"' : ''}><label class="rot" for="${id}">${rot}</label>${html}</div>`;
   const selQuem = (id, atual) => `<select class="campo" id="${id}">${opcoes([['equipe', 'Conta da equipe'], ...SOCIOS.map((s) => [s, s, 'do bolso'])], atual)}</select>`;
+  const campoAnexo = (rot) => campo('gAnexo', rot, '<input class="campo" type="file" id="gAnexo" accept="image/jpeg,image/png,image/webp,application/pdf"><small class="fraco">A nota ou o print da cobrança. Foto (JPG, PNG) ou PDF, até 8 MB.</small>', true);
+  /** Lê o anexo escolhido na janela (undefined = nenhum). Arquivo errado avisa com a mensagem certa */
+  async function anexoEscolhido() {
+    const arq = $('#gAnexo')?.files[0];
+    if (!arq) return undefined;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(arq.type)) throw new Error('O anexo precisa ser uma foto (JPG, PNG) ou um PDF.');
+    if (arq.size > 8 * 1024 * 1024) throw new Error('O anexo passa de 8 MB.');
+    return { nome: arq.name, tipo: arq.type, arquivo_base64: await lerArquivo(arq) };
+  }
   const pe = (id, txt, dataId, extra = '') => `<div class="erro" id="gErro"></div><div class="pe">${extra}<button class="btn" data-fechar>Voltar</button><button class="btn pri" id="${id}" data-id="${dataId || ''}">${txt}</button></div>`;
 
   function formGasto(tipo, id) {
@@ -136,7 +145,8 @@ window.telaGastos = (C) => {
         + campo('gEstPor', 'Esse valor é', `<select class="campo" id="gEstPor">${opcoes([['dia', 'Por dia'], ['mes', 'Por mês']], g.estimativa_por)}</select>`)
         + (id ? '' : campo('gInicio', 'Usam desde quando', `<input class="campo" type="date" id="gInicio" value="${g.inicio}" max="${hoje()}">`))}
       ${campo('gQuem', 'Quem paga', selQuem('gQuem', g.pago_por))}
-      ${campo('gNota', 'Anotação (opcional)', `<input class="campo" id="gNota" maxlength="300" value="${esc(g.nota || '')}">`, true)}</div>
+      ${campo('gNota', 'Anotação (opcional)', `<input class="campo" id="gNota" maxlength="300" value="${esc(g.nota || '')}">`, true)}
+      ${certo && !id ? campoAnexo('Anexo do primeiro pagamento (opcional)') : ''}</div>
      <div id="gPrevia" data-tipo="${g.tipo}" data-id="${id || ''}"></div>${pe('gSalvar', 'Salvar', id)}`);
     previa();
   }
@@ -169,7 +179,9 @@ window.telaGastos = (C) => {
      <div class="campos">${campo('gpValor', 'Valor cobrado, em reais', `<input class="campo" id="gpValor" inputmode="decimal" value="${p ? dinheiro(p.valor) : ''}" placeholder="0,00">`)}
       ${campo('gpData', 'Data da cobrança', `<input class="campo" type="date" id="gpData" value="${data}" max="${hoje()}">`)}
       ${campo('gpQuem', 'Quem pagou', selQuem('gpQuem', p ? p.pago_por : g.pago_por))}
-      ${campo('gpNota', 'Anotação (opcional)', `<input class="campo" id="gpNota" maxlength="300" value="${esc(p?.nota || '')}">`)}</div>
+      ${campo('gpNota', 'Anotação (opcional)', `<input class="campo" id="gpNota" maxlength="300" value="${esc(p?.nota || '')}">`)}
+      ${campoAnexo(p?.anexo_nome ? 'Trocar o anexo (opcional)' : 'Anexo (opcional)')}</div>
+     ${p?.anexo_nome ? `<div class="motivos"><label><input type="checkbox" id="gpTirar"><span>Tirar o anexo atual <small class="suave">(${esc(p.anexo_nome)})</small></span></label></div>` : ''}
      ${p ? '' : `<div class="aviso az">${svg('escudo')}<span>Se a cobrança é em dólar, use o valor em reais que apareceu no cartão. Mês sem cobrança: anote 0.</span></div>`}
      ${pe('gpSalvar', p ? 'Salvar' : 'Anotar', p ? '' : g.id, p ? `<button class="btn nao" id="gpExcluir" data-pid="${p.id}" style="margin-right:auto">Excluir</button>` : '')}`);
     $('#gpSalvar').dataset.pid = p ? p.id : '';
@@ -224,6 +236,7 @@ window.telaGastos = (C) => {
       }
       if (!id) { corpo.inicio = $('#gInicio').value; if (!corpo.inicio) return erro('Escolha a data.', '#gInicio'); }
       return gravar(b, async () => {
+        corpo.anexo = await anexoEscolhido();
         const j = await api(id ? '/gastos/' + id : '/gastos', corpo, id ? 'PUT' : 'POST');
         fechar(); await carregar(); if (!id) abrirGasto(j.id); toast(id ? 'Gasto salvo.' : 'Gasto cadastrado.');
       });
@@ -233,6 +246,7 @@ window.telaGastos = (C) => {
       if (Number.isNaN(corpo.valor)) return erro('Confira o valor. Exemplo: 3,70', '#gpValor');
       if (!corpo.data) return erro('Escolha a data.', '#gpData');
       return gravar(b, async () => {
+        corpo.anexo = await anexoEscolhido() ?? ($('#gpTirar')?.checked ? null : undefined);
         await api(pid ? '/pagamentos/' + pid : `/gastos/${b.dataset.id}/pagamentos`, corpo, pid ? 'PUT' : 'POST');
         fechar(); await carregar(); toast(pid ? 'Pagamento corrigido.' : 'Valor anotado.');
       });
@@ -267,6 +281,7 @@ window.telaGastos = (C) => {
     if (outro) { const v = reais(e.target.value); $(outro).value = v >= 0 && v <= 100 ? String(Math.round((100 - v) * 100) / 100).replace('.', ',') : ''; }
   });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'gAnexo') $('#gErro').textContent = '';
     if (e.target.name === 'gTipo') { const nome = $('#gNome').value; formGasto(e.target.value); $('#gNome').value = nome; }
     if (['gRepete', 'gInicio', 'gEstPor'].includes(e.target.id)) previa();
   });

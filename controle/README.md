@@ -74,6 +74,7 @@ Tela para saber quanto custa manter o Fomito e quanto sobra para o Miguel e para
 - **Entrou** = mensalidades pagas, no mês em que o dinheiro caiu (data do pagamento), não no mês da fatura.
 - **Gasto anual**: conta 1/12 em cada mês (padrão) ou inteiro no mês em que foi pago. Muda em "Mudar a divisão" e vale para todos os meses.
 - **Divisão**: metade para cada (padrão). A divisão nova vale do mês escolhido em diante. Quem pagou um gasto do bolso recebe esse valor de volta, além da parte dele.
+- **Anexo** (opcional) em cada pagamento: a nota ou o print da cobrança, foto ou PDF de verdade, até 8 MB. Dá para pôr ao cadastrar ou anotar, ou depois em "Anexar", e trocar ou tirar em "Corrigir".
 - **Encerrar** para de contar e guarda o que já foi pago. **Excluir** tira o gasto de todos os meses (fica guardado no banco, com quem excluiu).
 
 As contas ficam em `src/gastos.js` (em centavos, sem ler o banco na função `calcular`), as gravações em `src/gastos-api.js` e a tela em `public/gastos.js`. Os restaurantes não recebem nada disso.

@@ -161,3 +161,40 @@ test('a mensalidade paga entra na sobra, no mês em que o dinheiro caiu; cancela
   await req(`/faturas/${f.id}/cancelar`, { motivo: 'teste', senha: 'senha123' });
   assert.equal((await dinheiro()).meses.at(-1).entrou, 0);
 });
+
+test('anexo do pagamento: opcional, conferido, dá para ver, trocar e tirar', async () => {
+  const h = regras.hoje(), anexo = { nome: 'nota.png', tipo: 'image/png', arquivo_base64: PNG };
+  const ver = (id, ck = cookie) => fetch(B + `/api/pagamentos/${id}/anexo`, { headers: { Cookie: ck } });
+  const id = (await req('/gastos', { tipo: 'varia', nome: 'Com anexo', inicio: h, pago_por: 'equipe' })).json.id;
+  const base = { valor: 5, data: h, pago_por: 'equipe' };
+  const pag = async (pid) => (await dinheiro()).gastos.flatMap((g) => g.pagamentos).find((p) => p.id === pid);
+  /* sem anexo continua valendo */
+  const sem = (await req(`/gastos/${id}/pagamentos`, base)).json.id;
+  assert.equal((await pag(sem)).anexo_nome, null); assert.equal((await ver(sem)).status, 404);
+  /* arquivo falso, tipo errado e vazio são recusados e não gravam nada */
+  for (const ruim of [{ tipo: 'text/html' }, { arquivo_base64: Buffer.from('<script>').toString('base64') }, { arquivo_base64: '' }, { arquivo_base64: 5 }])
+    assert.equal((await req(`/gastos/${id}/pagamentos`, { ...base, anexo: { ...anexo, ...ruim } })).status, 400, JSON.stringify(ruim));
+  assert.equal((await dinheiro()).gastos.find((g) => g.id === id).pagamentos.length, 1);
+  /* arquivo maior que o corpo padrão de 100 kb passa; acima de 8 MB não */
+  const grande = (n) => Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(n)]).toString('base64');
+  const com = (await req(`/gastos/${id}/pagamentos`, { ...base, anexo: { ...anexo, arquivo_base64: grande(300 * 1024) } })).json.id;
+  assert.equal((await pag(com)).anexo_nome, 'nota.png');
+  assert.equal((await req('/pagamentos/' + com, { ...base, anexo: { ...anexo, arquivo_base64: grande(8.5 * 1024 * 1024) } }, 'PUT')).status, 400);
+  const r = await ver(com);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.equal((await ver(com, '')).status, 401);
+  /* corrigir sem falar do anexo mantém; null tira */
+  await req('/pagamentos/' + com, { ...base, valor: 6 }, 'PUT');
+  assert.equal((await pag(com)).anexo_nome, 'nota.png');
+  await req('/pagamentos/' + com, { ...base, anexo: null }, 'PUT');
+  assert.equal((await pag(com)).anexo_nome, null); assert.equal((await ver(com)).status, 404);
+  /* no cadastro do gasto certo, vai para o primeiro pagamento; pagamento futuro não aceita */
+  const c = (await req('/gastos', { tipo: 'certo', nome: 'Domínio', valor: 40, repete: 'ano', inicio: h, pago_por: 'equipe', anexo })).json.id;
+  const p1 = (await dinheiro()).gastos.find((g) => g.id === c).pagamentos;
+  assert.equal(p1.length, 1); assert.equal(p1[0].anexo_nome, 'nota.png');
+  const ano = +h.slice(0, 4) + 1;
+  assert.equal((await req('/gastos', { tipo: 'certo', nome: 'x', valor: 40, repete: 'ano', inicio: ano + h.slice(4).replace('02-29', '02-28'), pago_por: 'equipe', anexo })).status, 400);
+  /* pagamento excluído não mostra mais o anexo */
+  await req(`/pagamentos/${p1[0].id}/excluir`, {});
+  assert.equal((await ver(p1[0].id)).status, 404);
+});

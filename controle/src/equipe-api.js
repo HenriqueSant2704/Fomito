@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const db = require('./banco');
 const regras = require('./regras');
 const gastos = require('./gastos');
+const { mostrarArquivo } = require('./arquivos');
 const { novaChave, TIPOS: TIPOS_COMP, confere, LIMITE: LIMITE_COMP } = require('./restaurante-api');
 
 const r = express.Router();
@@ -13,10 +14,10 @@ const SEGREDO = () => process.env.JWT_SECRET;
 const COOKIE = 'controle_sessao';
 const OPCOES = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600e3 };
 
-/* Corpo até 100 kb; só "Marcar como paga" (leva o comprovante) aceita mais, e só depois do login (lá embaixo) */
-const PAGAR = /^\/faturas\/\d+\/pagar\/?$/;
+/* Corpo até 100 kb; só o que leva arquivo ("Marcar como paga" e os gastos, com anexo) aceita mais, e só depois do login (lá embaixo) */
+const COM_ARQUIVO = /^\/(faturas\/\d+\/pagar|gastos|gastos\/\d+\/pagamentos|pagamentos\/\d+)\/?$/;
 const jsonPadrao = express.json({ limit: '100kb' }), jsonComprovante = express.json({ limit: '12mb' });
-r.use((req, res, next) => (req.method === 'POST' && PAGAR.test(req.path) ? next() : jsonPadrao(req, res, next)));
+r.use((req, res, next) => (['POST', 'PUT'].includes(req.method) && COM_ARQUIVO.test(req.path) ? next() : jsonPadrao(req, res, next)));
 /* Só aceita gravação em JSON vinda da própria tela (protege contra formulário de outro site) */
 r.use((req, res, next) => {
   if (req.method !== 'GET' && !req.is('application/json')) return res.status(403).json({ erro: 'Requisição recusada.' });
@@ -317,13 +318,7 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   try {
     const { rows } = await db.query('SELECT comprovante, comprovante_tipo FROM faturas WHERE id = $1', [Number(req.params.id) || 0]);
     if (!rows[0]?.comprovante) return res.sendStatus(404);
-    /* O arquivo veio do restaurante: abre isolado (sem rodar nada) e só nos tipos aceitos */
-    res.set('Content-Type', TIPOS_COMP.includes(rows[0].comprovante_tipo) ? rows[0].comprovante_tipo : 'application/octet-stream');
-    /* Foto: isolada. PDF fica sem "sandbox" porque o leitor de PDF do Chrome não abre com ele (o PDF já roda isolado no leitor) */
-    if (rows[0].comprovante_tipo !== 'application/pdf') res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
-    res.set('Content-Disposition', 'inline');
-    res.set('Cache-Control', 'private, max-age=300');
-    res.send(rows[0].comprovante);
+    mostrarArquivo(res, rows[0].comprovante, rows[0].comprovante_tipo);
   } catch (e) { next(e); }
 });
 

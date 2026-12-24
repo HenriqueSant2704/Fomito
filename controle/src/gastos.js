@@ -171,7 +171,7 @@ async function ler(hoje, faturas, repartir) {
   const [gs, ps, ds, rs] = await Promise.all([
     db.query(`SELECT id, nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, gerar_desde, nota, criado_em, criado_por, encerrado_em, encerrado_por
               FROM gastos WHERE excluido_em IS NULL ORDER BY lower(nome), id`),
-    db.query(`SELECT p.id, p.gasto_id, p.data, p.valor, p.meses, p.pago_por, p.nota, p.criado_em, p.criado_por, p.parcela IS NOT NULL AS sozinho
+    db.query(`SELECT p.id, p.gasto_id, p.data, p.valor, p.meses, p.pago_por, p.nota, p.criado_em, p.criado_por, p.parcela IS NOT NULL AS sozinho, p.anexo_nome
               FROM gasto_pagamentos p JOIN gastos g ON g.id = p.gasto_id WHERE p.removido_em IS NULL AND g.excluido_em IS NULL ORDER BY p.data DESC, p.id DESC`),
     db.query('SELECT desde, miguel, por, em FROM divisoes ORDER BY desde'),
     db.query('SELECT id, nome FROM restaurantes'),
