@@ -930,7 +930,7 @@ setInterval(atualizarSozinho, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); });
 
 /* Tela Gastos e sobra (gastos.js) */
-const Gastos = window.telaGastos({ $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, dados: () => D });
+const Gastos = window.telaGastos({ $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo, dados: () => D });
 T.gastos = Gastos.tela;
 
 window.addEventListener('hashchange', () => { if (D) { fechar(); fecharGaveta(); aplicarRota(); } });

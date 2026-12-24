@@ -420,6 +420,8 @@ a.btn { text-decoration: none; }
 .falta__b { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .gasto { cursor: pointer; } .gasto__v { text-align: right; } .gasto__v b { display: block; } .gasto__v small { color: var(--fraco); font-size: 12.5px; }
 .gasto.enc { opacity: .6; }
+.cobr { display: block; } .cobr__l { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .cobr__s { color: var(--suave); font-size: 13px; margin-top: 3px; }
+.cobr__b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .p-varia { background: var(--laranja-claro); color: var(--laranja-escuro); border-color: var(--laranja-borda); }
 .conta > div { display: flex; justify-content: space-between; gap: 14px; }
 .conta__t { font-weight: 700; padding: 10px 0 4px; border-top: 1px solid var(--borda); } .conta__t:first-child { border-top: 0; padding-top: 0; }

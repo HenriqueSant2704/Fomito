@@ -45,7 +45,10 @@ test('anual: vira 12 pedaços que somam o valor certo, ou entra inteiro no mês'
   assert.deepEqual(G.pedacos(pag(), false), { '2026-12': 4000 });
   assert.deepEqual(conta().meses.map((m) => m.gasto), [3.34, 3.34]);
   assert.deepEqual(conta({ repartir: false }).meses.map((m) => m.gasto), [40, 0]);
-  assert.equal(conta().meses[0].saiu, 40);
+  /* só sai dinheiro quando paga: cobrado em dezembro, pago em janeiro; a sobra já conta em dezembro */
+  assert.equal(conta().meses[0].saiu, 0); assert.equal(conta().a_pagar, 40);
+  const pago = conta({ pagamentos: [pag({ pago_em: '2027-01-10' })] });
+  assert.deepEqual(pago.meses.map((m) => m.saiu), [0, 40]); assert.equal(pago.a_pagar, 0); assert.equal(pago.meses[0].gasto, conta().meses[0].gasto);
 });
 
 test('dia 31 cai no último dia dos meses curtos e volta para o 31', () => {
@@ -160,4 +163,71 @@ test('a mensalidade paga entra na sobra, no mês em que o dinheiro caiu; cancela
   assert.ok(!/gasto|sobra|Neon/.test(mens));
   await req(`/faturas/${f.id}/cancelar`, { motivo: 'teste', senha: 'senha123' });
   assert.equal((await dinheiro()).meses.at(-1).entrou, 0);
+});
+
+test('anexo do pagamento: opcional, conferido, dá para ver, trocar e tirar', async () => {
+  const h = regras.hoje(), anexo = { nome: 'nota.png', tipo: 'image/png', arquivo_base64: PNG };
+  const ver = (id, ck = cookie) => fetch(B + `/api/pagamentos/${id}/anexo`, { headers: { Cookie: ck } });
+  const id = (await req('/gastos', { tipo: 'varia', nome: 'Com anexo', inicio: h, pago_por: 'equipe' })).json.id;
+  const base = { valor: 5, data: h, pago_por: 'equipe' };
+  const pag = async (pid) => (await dinheiro()).gastos.flatMap((g) => g.pagamentos).find((p) => p.id === pid);
+  /* sem anexo continua valendo */
+  const sem = (await req(`/gastos/${id}/pagamentos`, base)).json.id;
+  assert.equal((await pag(sem)).anexo_nome, null); assert.equal((await ver(sem)).status, 404);
+  /* arquivo falso, tipo errado e vazio são recusados e não gravam nada */
+  for (const ruim of [{ tipo: 'text/html' }, { arquivo_base64: Buffer.from('<script>').toString('base64') }, { arquivo_base64: '' }, { arquivo_base64: 5 }])
+    assert.equal((await req(`/gastos/${id}/pagamentos`, { ...base, anexo: { ...anexo, ...ruim } })).status, 400, JSON.stringify(ruim));
+  assert.equal((await dinheiro()).gastos.find((g) => g.id === id).pagamentos.length, 1);
+  /* arquivo maior que o corpo padrão de 100 kb passa; acima de 8 MB não */
+  const grande = (n) => Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(n)]).toString('base64');
+  const com = (await req(`/gastos/${id}/pagamentos`, { ...base, anexo: { ...anexo, arquivo_base64: grande(300 * 1024) } })).json.id;
+  assert.equal((await pag(com)).anexo_nome, 'nota.png');
+  assert.equal((await req('/pagamentos/' + com, { ...base, anexo: { ...anexo, arquivo_base64: grande(8.5 * 1024 * 1024) } }, 'PUT')).status, 400);
+  const r = await ver(com);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.equal((await ver(com, '')).status, 401);
+  /* corrigir sem falar do anexo mantém; null tira */
+  await req('/pagamentos/' + com, { ...base, valor: 6 }, 'PUT');
+  assert.equal((await pag(com)).anexo_nome, 'nota.png');
+  await req('/pagamentos/' + com, { ...base, anexo: null }, 'PUT');
+  assert.equal((await pag(com)).anexo_nome, null); assert.equal((await ver(com)).status, 404);
+  /* no cadastro do gasto certo, vai para o primeiro pagamento; pagamento futuro não aceita */
+  const c = (await req('/gastos', { tipo: 'certo', nome: 'Domínio', valor: 40, repete: 'ano', inicio: h, pago_por: 'equipe', anexo })).json.id;
+  const p1 = (await dinheiro()).gastos.find((g) => g.id === c).pagamentos;
+  assert.equal(p1.length, 1); assert.equal(p1[0].anexo_nome, 'nota.png');
+  const ano = +h.slice(0, 4) + 1;
+  assert.equal((await req('/gastos', { tipo: 'certo', nome: 'x', valor: 40, repete: 'ano', inicio: ano + h.slice(4).replace('02-29', '02-28'), pago_por: 'equipe', anexo })).status, 400);
+  /* pagamento excluído não mostra mais o anexo */
+  await req(`/pagamentos/${p1[0].id}/excluir`, {});
+  assert.equal((await ver(p1[0].id)).status, 404);
+});
+
+test('cobrança entra a pagar; marcar como paga guarda dia, valor, quem pagou e comprovante, e dá para desfazer', async () => {
+  const h = regras.hoje(), comprovante = { nome: 'fatura.png', tipo: 'image/png', arquivo_base64: PNG };
+  const id = (await req('/gastos', { tipo: 'certo', nome: 'Domínio B', valor: 40, repete: 'ano', inicio: h, pago_por: 'equipe' })).json.id;
+  const ler = async () => { const d = await dinheiro(); return { d, p: d.gastos.find((g) => g.id === id).pagamentos[0], saiu: d.meses.at(-1).saiu }; };
+  const antes = await ler(), pid = antes.p.id, url = `/pagamentos/${pid}/pagar`, ok = { valor: 41.5, pago_em: h, pago_por: 'Miguel' };
+  assert.equal(antes.p.pago_em, null);
+  const ontem = new Date(Date.parse(h + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), amanha = new Date(Date.parse(h + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  for (const ruim of [{ valor: 0 }, { valor: '40' }, { pago_em: ontem }, { pago_em: amanha }, { pago_em: '' }, { pago_por: 'Zé' }, { comprovante: { ...comprovante, tipo: 'text/html' } }])
+    assert.equal((await req(url, { ...ok, ...ruim })).status, 400, JSON.stringify(ruim));
+  assert.equal((await ler()).p.pago_em, null);
+  assert.equal((await req('/pagamentos/999999/pagar', ok)).status, 404);
+  /* sem comprovante vale; depois dá para pôr, e corrigir sem falar dele mantém */
+  assert.equal((await req(url, ok)).status, 200);
+  let x = await ler();
+  assert.equal(x.p.pago_em, h); assert.equal(x.p.valor, 41.5); assert.equal(x.p.pago_por, 'Miguel'); assert.equal(x.p.pago_marcado_por, 'Miguel'); assert.equal(x.p.comprovante_nome, null);
+  assert.equal(Math.round((x.saiu - antes.saiu) * 100), 4150); assert.equal(Math.round((antes.d.a_pagar - x.d.a_pagar) * 100), 4000);
+  const grande = Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(300 * 1024)]).toString('base64');
+  await req(url, { ...ok, comprovante: { ...comprovante, arquivo_base64: grande } }); await req(url, ok);
+  assert.equal((await ler()).p.comprovante_nome, 'fatura.png');
+  const ver = (ck) => fetch(B + `/api/pagamentos/${pid}/comprovante`, { headers: { Cookie: ck } });
+  const r = await ver(cookie);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.equal((await ver('')).status, 401);
+  /* o anexo da cobrança é outro arquivo */
+  assert.equal((await ler()).p.anexo_nome, null);
+  assert.equal((await req(`/pagamentos/${pid}/desfazer-pago`, {})).status, 200);
+  x = await ler();
+  assert.equal(x.p.pago_em, null); assert.equal(x.p.comprovante_nome, null); assert.equal((await ver(cookie)).status, 404);
+  assert.equal((await req(`/pagamentos/${pid}/desfazer-pago`, {})).status, 409);
 });

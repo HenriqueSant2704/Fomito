@@ -138,6 +138,16 @@ CREATE TABLE IF NOT EXISTS gasto_pagamentos (
   removido_por TEXT,
   UNIQUE (gasto_id, parcela)
 );
+-- Anexo do pagamento (24/12), opcional: a nota ou o print da cobrança
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS anexo BYTEA;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS anexo_nome TEXT;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS anexo_tipo TEXT;
+-- A cobrança entra "a pagar" (pago_em vazio: no cartão, só se paga no mês seguinte) até marcarem como paga, com comprovante opcional
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS pago_em DATE;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS pago_marcado_por TEXT;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS comprovante BYTEA;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS comprovante_nome TEXT;
+ALTER TABLE gasto_pagamentos ADD COLUMN IF NOT EXISTS comprovante_tipo TEXT;
 -- Divisão da sobra: a parte do Miguel (%), valendo do mês "desde" em diante; o resto é do Lucas. Sem nenhuma linha = metade para cada
 CREATE TABLE IF NOT EXISTS divisoes (
   desde TEXT PRIMARY KEY,
