@@ -393,12 +393,16 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const valores = veValores() && !f.semValores; // sem valores (perfil Cozinha, 07/12): os pedidos da mesa, sem a conta nem o pagamento
   /* Pagamentos e correções: os que o servidor mantém na própria comanda (f.pagamentos, já com as correções,
      e f.correcoes). Página de um dia anterior: os pagamentos daquele dia, como foram guardados (movimentosDoDia). */
-  const movs = (movimentosDoDia || []).filter((m) => m.tipo === "comanda" && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
+  const movs = (movimentosDoDia || []).filter((m) => m.tipo === "comanda" && !m.desfeita && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
   const pagamentos = movs.length ? movs : (f.pagamentos || []);
   const atendentes = [...new Set(f.rodadas.map((r) => r.quem).filter(Boolean))];
   const divisao = f.divisao || pagamentos.length || 1;
   const historico = f.historicoDivisao || [];
   const correcoes = movimentosDoDia ? movs.flatMap((m) => m.correcoes || []) : (f.correcoes || []);
+  /* Uma forma virou mais de uma, ou o contrário (24/12): partes = [{ forma, valor }] */
+  const umLado = (x) => (x?.partes || [x]).map((p) => `${nomeForma[p?.forma] || "-"} ${p?.valor != null ? moeda(p.valor) : ""}`).join(" + ");
+  const textoCorrecao = (c) => (c.antes?.forma == null && c.antes?.valor == null
+    ? `corrigiu um pagamento: incluiu ${umLado(c.depois)}` : `corrigiu um pagamento: ${umLado(c.antes)} → ${umLado(c.depois)}`);
   const dataHora = (t) => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
 
   const camada = document.createElement("div");
@@ -442,7 +446,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
         <div class="entre"><span class="rotulo">Pagamento</span><span class="tag tag--roxo">${divisao > 1 ? `Dividida em ${divisao} pessoas` : "Sem divisão"}</span></div>
         ${pagamentos.map((p, i) => `
           <div class="entre pequeno">
-            <span>${pagamentos.length > 1 ? `Pessoa ${i + 1} · ` : ""}<b>${nomeForma[p.forma] || p.forma}</b>${p.forma === "dinheiro" && p.recebido ? `<br><span class="fraco">Recebido ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}</span>
+            <span>${pagamentos.length > 1 && divisao > 1 ? `Pessoa ${i + 1} · ` : ""}<b>${nomeForma[p.forma] || p.forma}</b>${p.forma === "dinheiro" && p.recebido ? `<br><span class="fraco">Recebido ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}</span>
             <span class="num">${moeda(p.valor)}</span>
           </div>`).join("") || `<span class="pequeno suave">Nenhum pagamento registrado.</span>`}
       </div>` : ""}
@@ -451,7 +455,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
       <div class="detalhe-bloco detalhe-bloco--aviso">
         <span class="rotulo">Correções no caixa</span>
         ${historico.map((h) => `<div class="pequeno">${dataHora(h.em)} · <b>${h.por || "-"}</b> refez a divisão de ${h.de} para ${h.para} pessoas<br><span class="fraco">Motivo: ${h.motivo || "-"}</span></div>`).join("")}
-        ${correcoes.filter((c) => !historico.some((h) => h.em === c.em)).map((c) => `<div class="pequeno">${dataHora(c.em)} · <b>${c.por || "-"}</b> corrigiu um pagamento: ${nomeForma[c.antes?.forma] || "-"} ${c.antes?.valor != null ? moeda(c.antes.valor) : ""} → ${nomeForma[c.depois?.forma] || "-"} ${c.depois?.valor != null ? moeda(c.depois.valor) : ""}<br><span class="fraco">Motivo: ${c.motivo || "-"}</span></div>`).join("")}
+        ${correcoes.filter((c) => !historico.some((h) => h.em === c.em)).map((c) => `<div class="pequeno">${dataHora(c.em)} · <b>${c.por || "-"}</b> ${textoCorrecao(c)}<br><span class="fraco">Motivo: ${c.motivo || "-"}</span></div>`).join("")}
       </div>` : ""}
 
       <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>

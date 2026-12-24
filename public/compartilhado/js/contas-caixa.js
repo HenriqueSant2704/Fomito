@@ -182,6 +182,7 @@
    * Correções de valor de pagamento em "Descontos e acréscimos" (decisão do dono de 07/12; revisão R1 e R2): uma linha por
    * venda (mesa ou pedido), somando as correções de valor de todas as partes dela:
    *   • a redivisão da mesa só reparte (a soma não muda) e sai com diferença zero;
+   *   • mais de uma forma no lugar de uma, ou o contrário (24/12), também só reparte: diferença zero;
    *   • pagamento desfeito ou estornado não conta, e a venda rápida não entra (o valor dela é o digitado);
    *   • a mesma correção regravada numa versão seguinte (serviço da conta refeito, lote 10c) conta uma vez.
    * O efeito nos totais compara a venda com o valor dela (base): a correção para cima abate primeiro o desconto da venda,
@@ -194,9 +195,15 @@
   function correcoesDeValor(movimentos) {
     const porVenda = new Map();
     for (const m of movimentos || []) {
-      if (!VENDAS.includes(m.tipo) || m.desfeita) continue;
+      if (!VENDAS.includes(m.tipo) || (m.desfeita && !m.desfeita.juntada)) continue;
       const k = chaveDaVenda(m);
       const v = porVenda.get(k) || { venda: k, m: null, correcao: null, pago: 0, ajuste: 0, baseAjuste: null, mudou: 0 };
+      if (m.desfeita) {
+        /* Parte juntada numa forma só (24/12): o valor dela passou para outra parte da venda; a soma não mudou */
+        v.mudou -= Number(m.correcoes?.length ? m.correcoes[0].antes?.valor ?? 0 : m.valor) || 0;
+        porVenda.set(k, v);
+        continue;
+      }
       v.pago += Number(m.valor) || 0;
       if (m.ajuste?.diferenca) { v.ajuste += Number(m.ajuste.diferenca); if (v.baseAjuste == null) v.baseAjuste = Number(m.ajuste.total); }
       const vistas = new Set();

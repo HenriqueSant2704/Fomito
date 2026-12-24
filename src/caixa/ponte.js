@@ -201,7 +201,8 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
 
 /**
  * Cancela o que um pagamento do turno lançou no caixa novo (correção, venda rápida desfeita, redivisão, estorno).
- * tipo: correcao (vem outra versão no lugar) | desfeita (venda rápida desfeita) | estorno (pedido pago e cancelado).
+ * tipo: correcao (vem outra versão no lugar) | desfeita (venda rápida desfeita) | estorno (pedido pago e cancelado)
+ *       | juntada (a conta em partes foi paga numa forma só: o valor passou para outro pagamento da mesma venda).
  * Devolve os movimentos cancelados (o primeiro vira o "substitui" do lançamento certo).
  */
 async function cancelarEspelho(c, turno, mId, { motivo, por, tipo = 'correcao' }) {
