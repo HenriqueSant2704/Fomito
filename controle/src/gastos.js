@@ -104,7 +104,7 @@ function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir }) {
       && !doGasto(g.id).some((p) => mesDe(p.data) === ref)).map((g) => g.id);
     const m = {
       ref, entrou, gasto, certo: tipos.certo, varia: tipos.varia, sobra, pc, falta, bolso, partes: dividir(sobra, pc, bolso),
-      saiu: pagamentos.filter((p) => mesDe(p.data) === ref).reduce((s, p) => s + cent(p.valor), 0),
+      saiu: pagamentos.filter((p) => p.pago_em && mesDe(p.pago_em) === ref).reduce((s, p) => s + cent(p.valor), 0), // o que foi pago de verdade no mês
       entradas: entradas.map((f) => ({ fatura_id: f.id, nome: f.restaurante, referencia: f.referencia, valor: f.valor })),
       itens: Object.entries(itens).map(([id, c]) => ({ gasto_id: +id, valor: real(c) })).sort((a, b) => b.valor - a.valor),
     };
@@ -121,7 +121,7 @@ function calcular({ hoje, gastos, pagamentos, faturas, divisoes, repartir }) {
     })),
   };
   return {
-    total,
+    total, a_pagar: real(pagamentos.filter((p) => !p.pago_em).reduce((s, p) => s + cent(p.valor), 0)),
     meses: meses.map(({ bolso, ...m }) => ({ ...m, entrou: real(m.entrou), gasto: real(m.gasto), certo: real(m.certo), varia: real(m.varia), sobra: real(m.sobra), saiu: real(m.saiu), partes: partesEmReais(m.partes) })),
   };
 }
@@ -171,7 +171,8 @@ async function ler(hoje, faturas, repartir) {
   const [gs, ps, ds, rs] = await Promise.all([
     db.query(`SELECT id, nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, gerar_desde, nota, criado_em, criado_por, encerrado_em, encerrado_por
               FROM gastos WHERE excluido_em IS NULL ORDER BY lower(nome), id`),
-    db.query(`SELECT p.id, p.gasto_id, p.data, p.valor, p.meses, p.pago_por, p.nota, p.criado_em, p.criado_por, p.parcela IS NOT NULL AS sozinho, p.anexo_nome
+    db.query(`SELECT p.id, p.gasto_id, p.data, p.valor, p.meses, p.pago_por, p.nota, p.criado_em, p.criado_por, p.parcela IS NOT NULL AS sozinho, p.anexo_nome,
+              p.pago_em, p.pago_marcado_por, p.comprovante_nome
               FROM gasto_pagamentos p JOIN gastos g ON g.id = p.gasto_id WHERE p.removido_em IS NULL AND g.excluido_em IS NULL ORDER BY p.data DESC, p.id DESC`),
     db.query('SELECT desde, miguel, por, em FROM divisoes ORDER BY desde'),
     db.query('SELECT id, nome FROM restaurantes'),

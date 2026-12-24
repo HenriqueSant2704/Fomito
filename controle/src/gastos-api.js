@@ -35,16 +35,21 @@ function dadosComuns(b, tipo) {
   }
   return d;
 }
-/** Grava ou tira o anexo de um pagamento. undefined = não mexe; null = tira */
-async function gravarAnexo(pagId, a) {
+/** Grava ou tira o arquivo de uma cobrança: "anexo" (a nota ou o print) ou "comprovante" (do pagamento). undefined = não mexe; null = tira */
+async function gravarArquivo(pagId, qual, a) {
   if (a === undefined) return;
-  await db.query('UPDATE gasto_pagamentos SET anexo=$2, anexo_nome=$3, anexo_tipo=$4 WHERE id=$1', [pagId, a?.dados ?? null, a?.nome ?? null, a?.tipo ?? null]);
+  await db.query(`UPDATE gasto_pagamentos SET ${qual}=$2, ${qual}_nome=$3, ${qual}_tipo=$4 WHERE id=$1`, [pagId, a?.dados ?? null, a?.nome ?? null, a?.tipo ?? null]);
 }
-/** O anexo do pedido: undefined (não veio), null (tirar), { dados... } ou { erro } */
-const anexoDe = (b) => (b.anexo == null ? b.anexo : lerAnexo(b.anexo));
+/** O arquivo do pedido: undefined (não veio), null (tirar), { dados... } ou { erro } */
+const arquivoDe = (a) => (a == null ? a : lerAnexo(a));
 
 async function acharGasto(id) {
   const { rows } = await db.query('SELECT * FROM gastos WHERE id = $1 AND excluido_em IS NULL', [Number(id) || 0]);
+  return rows[0];
+}
+
+async function acharCobranca(id) {
+  const { rows } = await db.query('SELECT id, data, pago_em FROM gasto_pagamentos WHERE id = $1 AND removido_em IS NULL', [Number(id) || 0]);
   return rows[0];
 }
 
@@ -57,9 +62,9 @@ r.post('/gastos', rota(async (req, res) => {
   if (!dataOk(b.inicio)) return recusa(res, 'Confira a data.');
   if (b.tipo === 'varia' && b.inicio > h) return recusa(res, 'A data de quando começou não pode ser no futuro.');
   if (+b.inicio.slice(0, 4) > +h.slice(0, 4) + 2) return recusa(res, 'Confira o ano da data.');
-  const anexo = anexoDe(b); // vai para o primeiro pagamento
+  const anexo = arquivoDe(b.anexo); // vai para a primeira cobrança
   if (anexo?.erro) return recusa(res, anexo.erro);
-  if (anexo && (b.tipo !== 'certo' || b.inicio > h)) return recusa(res, 'O anexo é de um pagamento já feito. Cadastre o gasto e anexe quando pagar.');
+  if (anexo && (b.tipo !== 'certo' || b.inicio > h)) return recusa(res, 'O anexo é de uma cobrança que já veio. Cadastre o gasto e anexe quando ela entrar.');
   const { rows } = await db.query(
     `INSERT INTO gastos (nome, categoria, tipo, repete, valor, estimativa, estimativa_por, pago_por, inicio, nota, criado_por)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
@@ -67,7 +72,7 @@ r.post('/gastos', rota(async (req, res) => {
   if (anexo) {
     await lancarCertos(h);
     const { rows: ps } = await db.query('SELECT id FROM gasto_pagamentos WHERE gasto_id=$1 AND parcela=$2', [rows[0].id, b.inicio]);
-    await gravarAnexo(ps[0].id, anexo);
+    await gravarArquivo(ps[0].id, 'anexo', anexo);
   }
   res.json({ id: rows[0].id });
 }));
@@ -106,42 +111,65 @@ r.post('/gastos/:id/excluir', rota(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/** Pagamento: valor (0 vale, para "este mês não cobraram nada"), data que não seja no futuro, quem pagou */
+/** Cobrança: valor (0 vale, para "este mês não cobraram nada"), data que não seja no futuro, quem paga. Entra "a pagar"; o pagamento se marca em /pagar */
 function dadosPagamento(b) {
   if (!valorOk(b.valor, 0)) return { erro: 'Confira o valor.' };
   if (!dataOk(b.data)) return { erro: 'Confira a data.' };
   if (b.data > regras.hoje()) return { erro: 'A data não pode ser no futuro.' };
-  if (!quemOk(b.pago_por)) return { erro: 'Escolha quem pagou.' };
+  if (!quemOk(b.pago_por)) return { erro: 'Escolha quem paga.' };
   return { valor: b.valor, data: b.data, pago_por: b.pago_por, nota: texto(b.nota, 300) || null };
 }
 r.post('/gastos/:id/pagamentos', rota(async (req, res) => {
   const g = await acharGasto(req.params.id);
   if (!g) return recusa(res, 'Gasto não encontrado.', 404);
-  if (g.tipo !== 'varia') return recusa(res, 'Este gasto se lança sozinho. Para corrigir um valor, edite o pagamento dele.', 409);
-  const d = dadosPagamento(req.body || {}), anexo = anexoDe(req.body || {});
+  if (g.tipo !== 'varia') return recusa(res, 'Este gasto se lança sozinho. Para corrigir um valor, corrija a cobrança dele.', 409);
+  const d = dadosPagamento(req.body || {}), anexo = arquivoDe(req.body?.anexo);
   if (d.erro || anexo?.erro) return recusa(res, d.erro || anexo.erro);
   const { rows } = await db.query('INSERT INTO gasto_pagamentos (gasto_id, data, valor, pago_por, nota, criado_por) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
     [g.id, d.data, d.valor, d.pago_por, d.nota, req.usuario.nome]);
-  await gravarAnexo(rows[0].id, anexo);
+  await gravarArquivo(rows[0].id, 'anexo', anexo);
   res.json({ id: rows[0].id });
 }));
 r.put('/pagamentos/:id', rota(async (req, res) => {
-  const d = dadosPagamento(req.body || {}), anexo = anexoDe(req.body || {});
+  const d = dadosPagamento(req.body || {}), anexo = arquivoDe(req.body?.anexo);
   if (d.erro || anexo?.erro) return recusa(res, d.erro || anexo.erro);
-  const { rowCount } = await db.query('UPDATE gasto_pagamentos SET data=$2, valor=$3, pago_por=$4, nota=$5 WHERE id=$1 AND removido_em IS NULL',
-    [Number(req.params.id) || 0, d.data, d.valor, d.pago_por, d.nota]);
-  if (!rowCount) return recusa(res, 'Pagamento não encontrado.', 404);
-  await gravarAnexo(Number(req.params.id), anexo);
+  const p = await acharCobranca(req.params.id);
+  if (!p) return recusa(res, 'Cobrança não encontrada.', 404);
+  if (p.pago_em && p.pago_em < d.data) return recusa(res, 'A data da cobrança não pode ser depois do dia em que foi paga.');
+  await db.query('UPDATE gasto_pagamentos SET data=$2, valor=$3, pago_por=$4, nota=$5 WHERE id=$1', [p.id, d.data, d.valor, d.pago_por, d.nota]);
+  await gravarArquivo(Number(req.params.id), 'anexo', anexo);
   res.json({ ok: true });
 }));
-r.get('/pagamentos/:id/anexo', rota(async (req, res) => {
-  const { rows } = await db.query('SELECT anexo, anexo_tipo FROM gasto_pagamentos WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0]);
-  if (!rows[0]?.anexo) return res.sendStatus(404);
-  mostrarArquivo(res, rows[0].anexo, rows[0].anexo_tipo);
+/* Marcar como paga (ou corrigir o que foi marcado): dia, valor que saiu de verdade (em dólar, só se sabe na fatura do cartão), quem pagou e o comprovante, se quiser */
+r.post('/pagamentos/:id/pagar', rota(async (req, res) => {
+  const b = req.body || {}, comprovante = arquivoDe(b.comprovante);
+  const p = await acharCobranca(req.params.id);
+  if (!p) return recusa(res, 'Cobrança não encontrada.', 404);
+  if (!valorOk(b.valor, 0.01)) return recusa(res, 'Confira o valor pago.');
+  if (!dataOk(b.pago_em)) return recusa(res, 'Confira o dia do pagamento.');
+  if (b.pago_em > regras.hoje()) return recusa(res, 'O dia do pagamento não pode ser no futuro.');
+  if (b.pago_em < p.data) return recusa(res, 'O dia do pagamento não pode ser antes da cobrança.');
+  if (!quemOk(b.pago_por)) return recusa(res, 'Escolha quem pagou.');
+  if (comprovante?.erro) return recusa(res, comprovante.erro.replace('O anexo', 'O comprovante'));
+  await db.query('UPDATE gasto_pagamentos SET pago_em=$2, valor=$3, pago_por=$4, pago_marcado_por=$5 WHERE id=$1', [p.id, b.pago_em, b.valor, b.pago_por, req.usuario.nome]);
+  await gravarArquivo(p.id, 'comprovante', comprovante);
+  res.json({ ok: true });
+}));
+/* Marcou sem querer: volta para "a pagar" e o comprovante sai junto */
+r.post('/pagamentos/:id/desfazer-pago', rota(async (req, res) => {
+  const { rowCount } = await db.query(`UPDATE gasto_pagamentos SET pago_em=NULL, pago_marcado_por=NULL, comprovante=NULL, comprovante_nome=NULL, comprovante_tipo=NULL
+    WHERE id=$1 AND pago_em IS NOT NULL AND removido_em IS NULL`, [Number(req.params.id) || 0]);
+  if (!rowCount) return recusa(res, 'Esta cobrança já está a pagar.', 409);
+  res.json({ ok: true });
+}));
+for (const qual of ['anexo', 'comprovante']) r.get(`/pagamentos/:id/${qual}`, rota(async (req, res) => {
+  const { rows } = await db.query(`SELECT ${qual} AS dados, ${qual}_tipo AS tipo FROM gasto_pagamentos WHERE id=$1 AND removido_em IS NULL`, [Number(req.params.id) || 0]);
+  if (!rows[0]?.dados) return res.sendStatus(404);
+  mostrarArquivo(res, rows[0].dados, rows[0].tipo);
 }));
 r.post('/pagamentos/:id/excluir', rota(async (req, res) => {
   const { rowCount } = await db.query('UPDATE gasto_pagamentos SET removido_em=now(), removido_por=$2 WHERE id=$1 AND removido_em IS NULL', [Number(req.params.id) || 0, req.usuario.nome]);
-  if (!rowCount) return recusa(res, 'Pagamento não encontrado.', 404);
+  if (!rowCount) return recusa(res, 'Cobrança não encontrada.', 404);
   res.json({ ok: true });
 }));
 

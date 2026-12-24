@@ -21,6 +21,9 @@ window.telaGastos = (C) => {
     return /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(v) ? parseFloat(v.replace(/\./g, '').replace(',', '.')) : NaN;
   }
   const porMes = (g) => g.valor / REPETE[g.repete][2];
+  /** Cobrança que ainda não foi paga (a de valor 0 é "não cobraram nada") */
+  const devendo = (p) => !p.pago_em && p.valor > 0;
+  const soma = (ps) => ps.reduce((s, p) => s + p.valor, 0);
   const pc = (v) => String(v).replace('.', ',') + '%';
   const neg = (v) => (v < 0 ? ' neg' : '');
 
@@ -34,7 +37,7 @@ window.telaGastos = (C) => {
 
     const pessoa = (p) => `<div class="socio"><div class="socio__top"><div class="av" style="background:${COR[p.nome]}">${p.nome[0]}</div><div><b>${p.nome}</b><small>${pc(p.pc)} da sobra</small></div></div>
       <div class="socio__v num${neg(p.lucro)}">${brl(p.lucro)}</div>
-      ${p.bolso ? `<div class="socio__s">+ ${brl(p.bolso)} do que pagou do bolso<br><b>${p.recebe < 0 ? 'Precisa pôr ' + brl(-p.recebe) : 'Recebe ' + brl(p.recebe)}</b></div>` : `<div class="socio__s">${p.recebe < 0 ? `<b>Precisa pôr ${brl(-p.recebe)}</b>` : 'Não pagou nada do bolso'}</div>`}</div>`;
+      ${p.bolso ? `<div class="socio__s">+ ${brl(p.bolso)} dos gastos por conta dele<br><b>${p.recebe < 0 ? 'Precisa pôr ' + brl(-p.recebe) : 'Recebe ' + brl(p.recebe)}</b></div>` : `<div class="socio__s">${p.recebe < 0 ? `<b>Precisa pôr ${brl(-p.recebe)}</b>` : 'Nenhum gasto por conta dele'}</div>`}</div>`;
 
     const faixa = `<div class="mes-faixa sobra-faixa"><div>
       <div class="mes-nav"><button data-gmes="${k > 0 ? d.meses[k - 1].ref : ''}" ${k > 0 ? '' : 'disabled'} aria-label="Mês anterior">${svg('volta', 2.2)}</button><b>${nomeRef(m.ref)}</b><button data-gmes="${agora ? '' : d.meses[k + 1].ref}" ${agora ? 'disabled' : ''} aria-label="Próximo mês">${svg('seta', 2.2)}</button></div>
@@ -53,13 +56,20 @@ window.telaGastos = (C) => {
       ${metrica('receber', 'verde', 'Entrou no mês', m.entrou, m.entradas.length ? plural(m.entradas.length, 'mensalidade paga', 'mensalidades pagas') : 'Nenhuma mensalidade caiu')}
       ${metrica('cal', 'roxo', 'Gastos com valor certo', m.certo, d.repartir ? 'O anual conta um pedaço por mês' : 'O anual conta inteiro no mês pago')}
       ${metrica('pulso', 'laranja', 'Gastos que variam', m.varia, 'Soma do que vocês anotaram')}
-      ${metrica('carteira', 'azul', 'Pago de verdade no mês', m.saiu, 'O dinheiro que saiu, sem repartir')}</div>`;
+      ${metrica('carteira', 'azul', 'Pago de verdade no mês', m.saiu, d.a_pagar ? `Falta pagar ${brl(d.a_pagar)}` : 'O dinheiro que saiu, sem repartir')}</div>`;
+
+    const abertas = d.gastos.flatMap((g) => g.pagamentos.filter(devendo).map((p) => ({ g, p }))).sort((a, b) => (a.p.data < b.p.data ? -1 : 1));
+    const aPagar = abertas.length ? `<div class="cartao secao"><div class="secao__cab"><div><h2>A pagar</h2><span class="fraco" style="margin:0">Já cobraram e falta pagar, como o que está no cartão.</span></div><div class="dir"><b class="num">${brl(d.a_pagar)}</b></div></div>
+      ${abertas.map(({ g, p }) => `<div class="acao clic gasto" data-gver="${g.id}"><span class="ico laranja">${svg(ICONE[g.categoria] || 'alvo')}</span>
+        <div class="acao__info"><b>${esc(g.nome)}</b><span>Cobrado em ${br(p.data)} · ${esc(quem(p.pago_por))}</span></div>
+        <div class="gasto__v"><b class="num">${brl(p.valor)}</b></div>
+        <button class="btn peq pri" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button></div>`).join('')}</div>` : '';
 
     const linhaG = (g) => {
       const pagos = g.pagamentos.length, enc = !!g.encerrado_em;
       let sub;
       if (enc) sub = `Encerrado em ${br(g.encerrado_em)}`;
-      else if (g.tipo === 'certo') sub = `${brl(g.valor)} ${REPETE[g.repete][1]}${g.proximo ? ' · próximo em ' + br(g.proximo) : g.repete === 'uma_vez' && pagos ? ' · pago em ' + br(g.pagamentos[0].data) : ''}`;
+      else if (g.tipo === 'certo') sub = `${brl(g.valor)} ${REPETE[g.repete][1]}${g.proximo ? ' · próximo em ' + br(g.proximo) : g.repete === 'uma_vez' && pagos ? ' · cobrado em ' + br(g.pagamentos[0].data) : ''}`;
       else sub = pagos ? `Último: ${brl(g.pagamentos[0].valor)} em ${br(g.pagamentos[0].data)}` : 'Nenhum valor anotado ainda';
       return `<div class="acao clic gasto${enc ? ' enc' : ''}" data-gver="${g.id}"><span class="ico ${g.tipo === 'certo' ? 'roxo' : 'laranja'}">${svg(ICONE[g.categoria] || 'alvo')}</span>
         <div class="acao__info"><b>${esc(g.nome)}</b><span>${sub} · ${esc(quem(g.pago_por))}</span></div>
@@ -86,30 +96,38 @@ window.telaGastos = (C) => {
       ${[...d.meses].reverse().map((x) => `<tr class="clic${x === m ? ' escolhido' : ''}" data-gmes="${x.ref}"><td><b>${nomeRef(x.ref)}</b>${x.ref === refHoje() ? ' <span class="tag">até agora</span>' : ''}${x.falta.length ? ' <span class="tag manual">falta anotar</span>' : ''}</td>${cel(x.entrou)}${cel(x.gasto)}<td class="num${neg(x.sobra)}"><b>${brl(x.sobra)}</b></td>${x.partes.map((p) => cel(p.lucro)).join('')}</tr>`).join('')}
       <tr class="total"><td><b>Total desde o começo</b></td>${cel(d.total.entrou)}${cel(d.total.gasto)}${cel(d.total.sobra)}${d.total.partes.map((p) => cel(p.lucro)).join('')}</tr></tbody></table></div>`;
 
-    return `${faixa}${aviso}${metricas}<div class="grade g2"><div class="grade">
+    return `${faixa}${aviso}${metricas}<div class="grade g2"><div class="grade">${aPagar}
       ${bloco('Valor certo', 'Vocês sabem quanto custa. Entra sozinho na data.', certos, 'Nenhum ainda. Exemplo: o domínio, R$ 40 por ano.', 'certo')}
       ${bloco('Valor que varia', 'Só dá para saber quando cobram. Vocês anotam cada cobrança.', variam, 'Nenhum ainda. Exemplo: Neon e Render, que cobram pelo uso.', 'varia')}
       </div><div class="grade">${conta}</div></div>${tabela}`;
   }
 
   /* ---------- painel lateral de um gasto ---------- */
+  /** Uma cobrança na lista: se foi paga, os arquivos e o que dá para fazer */
+  function cobranca(p) {
+    const ver = (qual, nome, txt) => (nome ? `<a class="btn peq" href="/api/pagamentos/${p.id}/${qual}" target="_blank" rel="noopener" title="${esc(nome)}">${svg('clip')}${txt}</a>` : '');
+    const situacao = p.pago_em ? `<span class="pill p-paga">Pago em ${br(p.pago_em)}</span>` : devendo(p) ? '<span class="pill p-varia">A pagar</span>' : '';
+    return `<div class="acao cobr"><div class="cobr__l"><b class="num">${brl(p.valor)}</b>${situacao}</div>
+      <div class="cobr__s">Cobrado em ${br(p.data)} · ${esc(quem(p.pago_por))} · ${p.sozinho ? 'entrou sozinho' : 'anotado por ' + esc(p.criado_por)}${p.nota ? '<br>' + esc(p.nota) : ''}</div>
+      <div class="cobr__b">${devendo(p) ? `<button class="btn peq pri" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button>` : ''}${ver('comprovante', p.comprovante_nome, 'Comprovante')}${p.pago_em ? `<button class="btn peq fant" data-gpagar="${p.id}">${p.comprovante_nome ? `${svg('editar')}Pagamento` : `${svg('clip')}Pôr comprovante`}</button>` : ''}${ver('anexo', p.anexo_nome, 'Anexo')}${p.anexo_nome ? '' : `<button class="btn peq fant" data-gpag="${p.id}">${svg('clip')}Anexar</button>`}<button class="btn peq fant" data-gpag="${p.id}">${svg('editar')}${p.pago_em ? 'Cobrança' : 'Corrigir'}</button></div></div>`;
+  }
   function abrirGasto(id) {
     const g = acharG(id); if (!g) return false;
-    const enc = !!g.encerrado_em, certo = g.tipo === 'certo', total = g.pagamentos.reduce((s, p) => s + p.valor, 0);
+    const enc = !!g.encerrado_em, certo = g.tipo === 'certo', pagos = g.pagamentos.filter((p) => p.pago_em), abertas = g.pagamentos.filter(devendo);
     const est = g.estimativa ? `${brl(g.estimativa)} por ${g.estimativa_por === 'dia' ? 'dia' : 'mês'}` : '';
     const dados = [
-      ['Já pagaram', brl(total), plural(g.pagamentos.length, 'pagamento', 'pagamentos')],
-      certo ? ['Próximo pagamento', g.proximo ? br(g.proximo) : '—', g.proximo ? 'entra sozinho na data' : enc ? 'gasto encerrado' : 'não se repete'] : ['Costuma dar', est || '—', est ? 'usado na previsão do mês' : 'usa a média dos últimos meses'],
+      ['Já pagaram', brl(soma(pagos)), abertas.length ? `falta pagar ${brl(soma(abertas))}` : plural(pagos.length, 'pagamento', 'pagamentos')],
+      certo ? ['Próxima cobrança', g.proximo ? br(g.proximo) : '—', g.proximo ? 'entra sozinho na data' : enc ? 'gasto encerrado' : 'não se repete'] : ['Costuma dar', est || '—', est ? 'usado na previsão do mês' : 'usa a média dos últimos meses'],
       ['Quem paga', g.pago_por === 'equipe' ? 'Conta da equipe' : esc(g.pago_por), g.pago_por === 'equipe' ? 'com o dinheiro das mensalidades' : 'do bolso, recebe de volta na sobra'],
       ['Cadastrado por', esc(g.criado_por || '—'), certo ? '' : 'começou em ' + br(g.inicio)],
     ];
     gaveta(`<div class="gaveta__cab"><div style="flex:1"><small>${esc(g.categoria)}</small><h2>${esc(g.nome)}</h2><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><span class="pill ${enc ? 'p-cancelada' : certo ? 'p-aberto' : 'p-varia'}">${enc ? 'Encerrado' : certo ? 'Valor certo' : 'Valor que varia'}</span></div></div><button class="fechar" data-fgav aria-label="Fechar">×</button></div>
      <div class="gaveta__corpo">${certo ? `<div class="gaveta__valor num">${brl(g.valor)}</div><p class="suave" style="margin:4px 0 0">${REPETE[g.repete][0]}${REPETE[g.repete][2] > 1 && M().repartir ? `. Nas contas entra ${brl(porMes(g))} por mês.` : ''}</p>` : ''}
-      ${enc ? `<div class="aviso vm" style="margin:16px 0">${svg('cancel')}<span>Encerrado por ${esc(g.encerrado_por)} em ${br(g.encerrado_em)}. O que já foi pago continua nas contas.</span></div>` : ''}
+      ${enc ? `<div class="aviso vm" style="margin:16px 0">${svg('cancel')}<span>Encerrado por ${esc(g.encerrado_por)} em ${br(g.encerrado_em)}. O que já foi cobrado continua nas contas.</span></div>` : ''}
       ${g.nota ? `<div class="aviso lj">${svg('mao')}<span>${esc(g.nota)}</span></div>` : ''}
       <div class="dados">${dados.map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b>${c ? `<small>${c}</small>` : ''}</div>`).join('')}</div>
-      <h3 style="font-size:15px;margin:20px 0 4px">Pagamentos</h3>
-      ${g.pagamentos.length ? g.pagamentos.map((p) => `<div class="acao"><div class="acao__info"><b class="num">${brl(p.valor)}</b><span>${br(p.data)} · ${esc(quem(p.pago_por))} · ${p.sozinho ? 'entrou sozinho' : 'anotado por ' + esc(p.criado_por)}${p.nota ? '<br>' + esc(p.nota) : ''}</span></div>${p.anexo_nome ? `<a class="btn peq" href="/api/pagamentos/${p.id}/anexo" target="_blank" rel="noopener" title="${esc(p.anexo_nome)}">${svg('clip')}Ver anexo</a>` : `<button class="btn peq fant" data-gpag="${p.id}">${svg('clip')}Anexar</button>`}<button class="btn peq fant" data-gpag="${p.id}">${svg('editar')}Corrigir</button></div>`).join('') : `<p class="fraco">${certo ? 'O primeiro entra sozinho em ' + br(g.inicio) + '.' : 'Quando a cobrança vier, clique em Anotar valor.'}</p>`}
+      <h3 style="font-size:15px;margin:20px 0 4px">Cobranças</h3>
+      ${g.pagamentos.length ? g.pagamentos.map(cobranca).join('') : `<p class="fraco">${certo ? 'A primeira entra sozinha em ' + br(g.inicio) + '.' : 'Quando a cobrança vier, clique em Anotar valor.'}</p>`}
      </div>
      <div class="gaveta__pe">${!certo && !enc ? `<button class="btn pri" data-ganotar="${g.id}">${svg('mais', 2.2)}Anotar valor</button>` : ''}<button class="btn" data-geditar="${g.id}">${svg('editar')}Editar</button>
       ${enc ? `<button class="btn" data-greabrir="${g.id}">Voltar a usar</button>` : !certo || g.proximo ? `<button class="btn" data-gfim="encerrar" data-id="${g.id}">Encerrar</button>` : ''}<button class="btn nao" data-gfim="excluir" data-id="${g.id}">Excluir</button></div>`, 'g' + g.id);
@@ -120,13 +138,16 @@ window.telaGastos = (C) => {
   const opcoes = (lista, atual) => lista.map(([v, t, info]) => `<option value="${esc(v)}" ${String(v) === String(atual) ? 'selected' : ''}${info ? ` data-info="${esc(info)}"` : ''}>${esc(t)}</option>`).join('');
   const campo = (id, rot, html, inteiro) => `<div${inteiro ? ' class="inteiro"' : ''}><label class="rot" for="${id}">${rot}</label>${html}</div>`;
   const selQuem = (id, atual) => `<select class="campo" id="${id}">${opcoes([['equipe', 'Conta da equipe'], ...SOCIOS.map((s) => [s, s, 'do bolso'])], atual)}</select>`;
-  const campoAnexo = (rot) => campo('gAnexo', rot, '<input class="campo" type="file" id="gAnexo" accept="image/jpeg,image/png,image/webp,application/pdf"><small class="fraco">A nota ou o print da cobrança. Foto (JPG, PNG) ou PDF, até 8 MB.</small>', true);
-  /** Lê o anexo escolhido na janela (undefined = nenhum). Arquivo errado avisa com a mensagem certa */
-  async function anexoEscolhido() {
+  const campoAnexo = (rot, dica = 'A nota ou o print da cobrança.') => campo('gAnexo', rot, `<input class="campo" type="file" id="gAnexo" accept="image/jpeg,image/png,image/webp,application/pdf"><small class="fraco">${dica} Foto (JPG, PNG) ou PDF, até 8 MB.</small>`, true);
+  /** Caixinha para tirar o arquivo que já está guardado */
+  const tirar = (nome, rot) => (nome ? `<div class="motivos"><label><input type="checkbox" id="gTirar"><span>${rot} <small class="suave">(${esc(nome)})</small></span></label></div>` : '');
+  const tirarArquivo = () => ($('#gTirar')?.checked ? null : undefined);
+  /** Lê o arquivo escolhido na janela (undefined = nenhum). Arquivo errado avisa com a mensagem certa */
+  async function arquivoEscolhido(oque) {
     const arq = $('#gAnexo')?.files[0];
     if (!arq) return undefined;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(arq.type)) throw new Error('O anexo precisa ser uma foto (JPG, PNG) ou um PDF.');
-    if (arq.size > 8 * 1024 * 1024) throw new Error('O anexo passa de 8 MB.');
+    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(arq.type)) throw new Error(`${oque} precisa ser uma foto (JPG, PNG) ou um PDF.`);
+    if (arq.size > 8 * 1024 * 1024) throw new Error(`${oque} passa de 8 MB.`);
     return { nome: arq.name, tipo: arq.type, arquivo_base64: await lerArquivo(arq) };
   }
   const pe = (id, txt, dataId, extra = '') => `<div class="erro" id="gErro"></div><div class="pe">${extra}<button class="btn" data-fechar>Voltar</button><button class="btn pri" id="${id}" data-id="${dataId || ''}">${txt}</button></div>`;
@@ -139,14 +160,14 @@ window.telaGastos = (C) => {
      ${id ? '' : `<div class="motivos tipos">${tipoCard('certo', 'Valor certo', 'Já sabem quanto custa. Ex.: domínio, R$ 40 por ano.')}${tipoCard('varia', 'Valor que varia', 'Só sabem quando cobram. Ex.: Neon e Render.')}</div>`}
      <div class="campos">${campo('gNome', 'Nome do gasto', `<input class="campo" id="gNome" maxlength="80" value="${esc(g.nome)}" placeholder="${certo ? 'Ex.: Domínio neorq.com.br' : 'Ex.: Neon'}">`)}
       ${campo('gCat', 'Categoria', `<select class="campo" id="gCat">${opcoes(M().categorias.map((c) => [c, c]), g.categoria)}</select>`)}
-      ${certo ? campo('gValor', 'Valor de cada pagamento', `<input class="campo" id="gValor" inputmode="decimal" value="${v(g.valor)}" placeholder="0,00">`)
-        + (id ? '' : campo('gRepete', 'Quando se repete', `<select class="campo" id="gRepete">${opcoes(Object.entries(REPETE).map(([k, x]) => [k, x[0]]), g.repete)}</select>`) + campo('gInicio', 'Data do primeiro pagamento', `<input class="campo" type="date" id="gInicio" value="${g.inicio}">`))
+      ${certo ? campo('gValor', 'Valor de cada cobrança', `<input class="campo" id="gValor" inputmode="decimal" value="${v(g.valor)}" placeholder="0,00">`)
+        + (id ? '' : campo('gRepete', 'Quando se repete', `<select class="campo" id="gRepete">${opcoes(Object.entries(REPETE).map(([k, x]) => [k, x[0]]), g.repete)}</select>`) + campo('gInicio', 'Data da primeira cobrança', `<input class="campo" type="date" id="gInicio" value="${g.inicio}">`))
         : campo('gEst', 'Costuma dar quanto? (opcional)', `<input class="campo" id="gEst" inputmode="decimal" value="${v(g.estimativa)}" placeholder="Ex.: 3,70">`)
         + campo('gEstPor', 'Esse valor é', `<select class="campo" id="gEstPor">${opcoes([['dia', 'Por dia'], ['mes', 'Por mês']], g.estimativa_por)}</select>`)
         + (id ? '' : campo('gInicio', 'Usam desde quando', `<input class="campo" type="date" id="gInicio" value="${g.inicio}" max="${hoje()}">`))}
       ${campo('gQuem', 'Quem paga', selQuem('gQuem', g.pago_por))}
       ${campo('gNota', 'Anotação (opcional)', `<input class="campo" id="gNota" maxlength="300" value="${esc(g.nota || '')}">`, true)}
-      ${certo && !id ? campoAnexo('Anexo do primeiro pagamento (opcional)') : ''}</div>
+      ${certo && !id ? campoAnexo('Anexo da primeira cobrança (opcional)') : ''}</div>
      <div id="gPrevia" data-tipo="${g.tipo}" data-id="${id || ''}"></div>${pe('gSalvar', 'Salvar', id)}`);
     previa();
   }
@@ -156,10 +177,10 @@ window.telaGastos = (C) => {
     let t = '';
     if (cx.dataset.tipo === 'certo') {
       const val = reais($('#gValor').value), g = cx.dataset.id ? acharG(cx.dataset.id) : null, rep = REPETE[g ? g.repete : $('#gRepete').value], ini = $('#gInicio')?.value;
-      if (g) t = val !== g.valor && val > 0 ? `O valor novo vale para os próximos pagamentos${g.proximo ? `, a partir de ${br(g.proximo)}` : ''}. Os que já entraram continuam com o valor de antes.` : 'Mudar o valor ou quem paga vale para os próximos pagamentos. Os que já entraram continuam como estão.';
+      if (g) t = val !== g.valor && val > 0 ? `O valor novo vale para as próximas cobranças${g.proximo ? `, a partir de ${br(g.proximo)}` : ''}. As que já entraram continuam com o valor de antes.` : 'Mudar o valor ou quem paga vale para as próximas cobranças. As que já entraram continuam como estão.';
       else if (val > 0 && ini) {
-        t = `${brl(val)} ${rep[1]}. ${ini > hoje() ? `O primeiro entra sozinho em ${br(ini)}.` : rep[0] === 'Uma vez só' ? `Entra em ${nomeRef(ini.slice(0, 7))}.` : `O primeiro entra em ${br(ini)} e os próximos entram sozinhos.`}`;
-        if (rep[2] > 1) t += M().repartir ? ` Nas contas pesa ${brl(val / rep[2])} por mês, de ${nomeRef(ini.slice(0, 7))} a ${nomeRef(somaRef(ini.slice(0, 7), rep[2] - 1))}.` : ' Nas contas entra inteiro no mês do pagamento.';
+        t = `${brl(val)} ${rep[1]}. ${ini > hoje() ? `A primeira entra sozinha em ${br(ini)}.` : rep[0] === 'Uma vez só' ? `Entra em ${nomeRef(ini.slice(0, 7))}.` : `A primeira entra em ${br(ini)} e as próximas entram sozinhas.`}`;
+        if (rep[2] > 1) t += M().repartir ? ` Nas contas pesa ${brl(val / rep[2])} por mês, de ${nomeRef(ini.slice(0, 7))} a ${nomeRef(somaRef(ini.slice(0, 7), rep[2] - 1))}.` : ' Nas contas entra inteiro no mês da cobrança.';
       }
     } else {
       const est = reais($('#gEst').value), porDia = $('#gEstPor').value === 'dia';
@@ -174,23 +195,36 @@ window.telaGastos = (C) => {
     /* mês fechado que ficou sem valor: já abre com o último dia dele */
     const data = p ? p.data : ref && ref < refHoje() ? `${ref}-${diasMes(ref)}` : hoje(), mesP = data.slice(0, 7);
     const ja = g.pagamentos.filter((x) => x.data.slice(0, 7) === mesP);
-    abrir(`${cab(p ? 'Corrigir pagamento' : 'Anotar valor', esc(g.nome))}
+    abrir(`${cab(p ? 'Corrigir cobrança' : 'Anotar valor', esc(g.nome))}
      ${!p && ja.length ? `<p class="suave" style="margin:6px 0 0">${nomeRef(mesP)} já tem ${brl(ja.reduce((s, x) => s + x.valor, 0))}, em ${plural(ja.length, 'anotação', 'anotações')}. O valor novo soma com isso.</p>` : ''}
      <div class="campos">${campo('gpValor', 'Valor cobrado, em reais', `<input class="campo" id="gpValor" inputmode="decimal" value="${p ? dinheiro(p.valor) : ''}" placeholder="0,00">`)}
       ${campo('gpData', 'Data da cobrança', `<input class="campo" type="date" id="gpData" value="${data}" max="${hoje()}">`)}
-      ${campo('gpQuem', 'Quem pagou', selQuem('gpQuem', p ? p.pago_por : g.pago_por))}
+      ${campo('gpQuem', 'Quem paga', selQuem('gpQuem', p ? p.pago_por : g.pago_por))}
       ${campo('gpNota', 'Anotação (opcional)', `<input class="campo" id="gpNota" maxlength="300" value="${esc(p?.nota || '')}">`)}
       ${campoAnexo(p?.anexo_nome ? 'Trocar o anexo (opcional)' : 'Anexo (opcional)')}</div>
-     ${p?.anexo_nome ? `<div class="motivos"><label><input type="checkbox" id="gpTirar"><span>Tirar o anexo atual <small class="suave">(${esc(p.anexo_nome)})</small></span></label></div>` : ''}
-     ${p ? '' : `<div class="aviso az">${svg('escudo')}<span>Se a cobrança é em dólar, use o valor em reais que apareceu no cartão. Mês sem cobrança: anote 0.</span></div>`}
+     ${tirar(p?.anexo_nome, 'Tirar o anexo atual')}
+     ${p ? '' : `<div class="aviso az">${svg('escudo')}<span>Entra como "a pagar". Quando pagar a fatura do cartão, clique em Marcar como pago. Se a cobrança é em dólar, anote quanto dá em reais e acerte o valor ao pagar. Mês sem cobrança: anote 0.</span></div>`}
      ${pe('gpSalvar', p ? 'Salvar' : 'Anotar', p ? '' : g.id, p ? `<button class="btn nao" id="gpExcluir" data-pid="${p.id}" style="margin-right:auto">Excluir</button>` : '')}`);
     $('#gpSalvar').dataset.pid = p ? p.id : '';
+  }
+
+  /* Marcar como pago, ou corrigir o pagamento já marcado */
+  function formPagar(pid) {
+    const { g, p } = acharP(pid), ja = !!p.pago_em;
+    abrir(`${cab(ja ? 'Corrigir pagamento' : 'Marcar como pago', `${esc(g.nome)} · cobrado em ${br(p.data)}`)}
+     <div class="campos">${campo('gkValor', 'Valor pago, em reais', `<input class="campo" id="gkValor" inputmode="decimal" value="${dinheiro(p.valor)}">`)}
+      ${campo('gkData', 'Dia do pagamento', `<input class="campo" type="date" id="gkData" value="${p.pago_em || hoje()}" min="${p.data}" max="${hoje()}">`)}
+      ${campo('gkQuem', 'Quem pagou', selQuem('gkQuem', p.pago_por), true)}
+      ${campoAnexo(p.comprovante_nome ? 'Trocar o comprovante (opcional)' : 'Comprovante (opcional)', 'O comprovante do pagamento ou a fatura do cartão.')}</div>
+     ${tirar(p.comprovante_nome, 'Tirar o comprovante atual')}
+     ${ja ? '' : `<div class="aviso az">${svg('carteira')}<span>Se o valor que veio na fatura do cartão foi outro, acerte aqui. As contas do mês da cobrança mudam junto.</span></div>`}
+     ${pe('gkSalvar', ja ? 'Salvar' : 'Marcar como pago', p.id, ja ? `<button class="btn nao" id="gkDesfazer" data-pid="${p.id}" style="margin-right:auto">Ainda não foi pago</button>` : '')}`);
   }
 
   function formFim(acao, id) {
     const g = acharG(id), enc = acao === 'encerrar', total = g.pagamentos.reduce((s, p) => s + p.valor, 0);
     abrir(`${cab(enc ? 'Encerrar gasto' : 'Excluir gasto', esc(g.nome))}
-     <p class="suave" style="margin:6px 0 0">${enc ? 'Use quando vocês pararam de usar. Não entra mais nada, e o que já foi pago continua nas contas dos meses.' : `Use só se foi cadastrado por engano. Ele sai de todos os meses${total ? `, e os ${brl(total)} já pagos somem das contas` : ''}. Se vocês só pararam de usar, prefira Encerrar.`}</p>
+     <p class="suave" style="margin:6px 0 0">${enc ? 'Use quando vocês pararam de usar. Não entra mais nada, e o que já foi cobrado continua nas contas dos meses.' : `Use só se foi cadastrado por engano. Ele sai de todos os meses${total ? `, e os ${brl(total)} já cobrados somem das contas` : ''}. Se vocês só pararam de usar, prefira Encerrar.`}</p>
      <div class="erro" id="gErro"></div><div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn nao" id="gFimOk" data-acao="${acao}" data-id="${g.id}">${enc ? 'Encerrar' : 'Excluir'} ${esc(g.nome)}</button></div>`);
   }
 
@@ -203,7 +237,7 @@ window.telaGastos = (C) => {
       ${campo('gdDesde', 'Vale a partir de', `<select class="campo" id="gdDesde">${opcoes(meses.map((r) => [r, nomeRef(r), r === at ? 'este mês' : '']), at)}</select>`, true)}</div>
      <label class="rot" style="margin-top:18px">Gasto que cobre vários meses, como o domínio anual</label>
      <div class="motivos" style="margin-top:0"><label><input type="radio" name="gdRep" value="1" ${d.repartir ? 'checked' : ''}><span><b>Um pedaço em cada mês</b><br><small class="suave">R$ 40 por ano pesa R$ 3,33 por mês.</small></span></label>
-      <label><input type="radio" name="gdRep" value="" ${d.repartir ? '' : 'checked'}><span><b>Inteiro no mês em que pagou</b><br><small class="suave">Os R$ 40 saem todos da sobra daquele mês.</small></span></label></div>
+      <label><input type="radio" name="gdRep" value="" ${d.repartir ? '' : 'checked'}><span><b>Inteiro no mês da cobrança</b><br><small class="suave">Os R$ 40 saem todos da sobra daquele mês.</small></span></label></div>
      ${ult?.por ? `<p class="fraco" style="margin:12px 0 0">Última mudança: ${esc(ult.por)}, ${pc(ult.miguel)} para o Miguel desde ${nomeRef(ult.desde)}.</p>` : ''}${pe('gdSalvar', 'Salvar')}`);
   }
 
@@ -214,6 +248,7 @@ window.telaGastos = (C) => {
 
   const CLIQUES = {
     '[data-ganotar]': (b) => formPagamento(b.dataset.ganotar, null, b.dataset.ref),
+    '[data-gpagar]': (b) => formPagar(b.dataset.gpagar),
     '[data-gpag]': (b) => formPagamento(null, b.dataset.gpag),
     '[data-gnovo]': (b) => formGasto(b.dataset.gnovo),
     '[data-geditar]': (b) => formGasto(null, b.dataset.geditar),
@@ -236,7 +271,7 @@ window.telaGastos = (C) => {
       }
       if (!id) { corpo.inicio = $('#gInicio').value; if (!corpo.inicio) return erro('Escolha a data.', '#gInicio'); }
       return gravar(b, async () => {
-        corpo.anexo = await anexoEscolhido();
+        corpo.anexo = await arquivoEscolhido('O anexo');
         const j = await api(id ? '/gastos/' + id : '/gastos', corpo, id ? 'PUT' : 'POST');
         fechar(); await carregar(); if (!id) abrirGasto(j.id); toast(id ? 'Gasto salvo.' : 'Gasto cadastrado.');
       });
@@ -246,14 +281,27 @@ window.telaGastos = (C) => {
       if (Number.isNaN(corpo.valor)) return erro('Confira o valor. Exemplo: 3,70', '#gpValor');
       if (!corpo.data) return erro('Escolha a data.', '#gpData');
       return gravar(b, async () => {
-        corpo.anexo = await anexoEscolhido() ?? ($('#gpTirar')?.checked ? null : undefined);
+        corpo.anexo = await arquivoEscolhido('O anexo') ?? tirarArquivo();
         await api(pid ? '/pagamentos/' + pid : `/gastos/${b.dataset.id}/pagamentos`, corpo, pid ? 'PUT' : 'POST');
-        fechar(); await carregar(); toast(pid ? 'Pagamento corrigido.' : 'Valor anotado.');
+        fechar(); await carregar(); toast(pid ? 'Cobrança corrigida.' : 'Valor anotado. Está em A pagar.');
       });
+    },
+    '#gkSalvar': (b) => {
+      const corpo = { valor: reais($('#gkValor').value), pago_em: $('#gkData').value, pago_por: $('#gkQuem').value };
+      if (!(corpo.valor > 0)) return erro('Confira o valor pago. Exemplo: 21,69', '#gkValor');
+      if (!corpo.pago_em) return erro('Escolha o dia do pagamento.', '#gkData');
+      return gravar(b, async () => {
+        corpo.comprovante = await arquivoEscolhido('O comprovante') ?? tirarArquivo();
+        await api(`/pagamentos/${b.dataset.id}/pagar`, corpo); fechar(); await carregar(); toast('Marcado como pago.');
+      });
+    },
+    '#gkDesfazer': (b) => {
+      if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Clique de novo: o comprovante sai junto'; return null; }
+      return gravar(b, async () => { await api(`/pagamentos/${b.dataset.pid}/desfazer-pago`, {}); fechar(); await carregar(); toast('Voltou para A pagar.'); });
     },
     '#gpExcluir': (b) => {
       if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Clique de novo para excluir'; return null; }
-      return gravar(b, async () => { await api(`/pagamentos/${b.dataset.pid}/excluir`, {}); fechar(); await carregar(); toast('Pagamento excluído. Saiu das contas.'); });
+      return gravar(b, async () => { await api(`/pagamentos/${b.dataset.pid}/excluir`, {}); fechar(); await carregar(); toast('Cobrança excluída. Saiu das contas.'); });
     },
     '#gFimOk': (b) => gravar(b, async () => {
       const { acao, id } = b.dataset;

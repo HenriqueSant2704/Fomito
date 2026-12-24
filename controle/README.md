@@ -69,13 +69,14 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 
 Tela para saber quanto custa manter o Fomito e quanto sobra para o Miguel e para o Lucas em cada mês.
 
-- **Valor certo** (ex.: domínio, R$ 40 por ano): todo mês, a cada 3 ou 6 meses, todo ano ou uma vez só. Os pagamentos entram sozinhos na data. Mudar o valor vale para os próximos; os que já entraram se corrigem um por um.
+- **Valor certo** (ex.: domínio, R$ 40 por ano): todo mês, a cada 3 ou 6 meses, todo ano ou uma vez só. As cobranças entram sozinhas na data. Mudar o valor vale para os próximos; os que já entraram se corrigem um por um.
 - **Valor que varia** (ex.: Neon, Render): vocês anotam cada cobrança em "Anotar valor". Mês que acabou sem valor aparece em "Falta anotar" (se não cobraram nada, anote 0). "Costuma dar" só serve para a previsão do mês.
 - **Entrou** = mensalidades pagas, no mês em que o dinheiro caiu (data do pagamento), não no mês da fatura.
-- **Gasto anual**: conta 1/12 em cada mês (padrão) ou inteiro no mês em que foi pago. Muda em "Mudar a divisão" e vale para todos os meses.
-- **Divisão**: metade para cada (padrão). A divisão nova vale do mês escolhido em diante. Quem pagou um gasto do bolso recebe esse valor de volta, além da parte dele.
-- **Anexo** (opcional) em cada pagamento: a nota ou o print da cobrança, foto ou PDF de verdade, até 8 MB. Dá para pôr ao cadastrar ou anotar, ou depois em "Anexar", e trocar ou tirar em "Corrigir".
-- **Encerrar** para de contar e guarda o que já foi pago. **Excluir** tira o gasto de todos os meses (fica guardado no banco, com quem excluiu).
+- **Gasto anual**: conta 1/12 em cada mês (padrão) ou inteiro no mês da cobrança. Muda em "Mudar a divisão" e vale para todos os meses.
+- **Divisão**: metade para cada (padrão). A divisão nova vale do mês escolhido em diante. Quem paga um gasto do bolso (ou no cartão dele) recebe esse valor de volta, além da parte dele.
+- **A pagar e pago**: toda cobrança entra "a pagar", porque no cartão de crédito só se paga no mês seguinte. "Marcar como pago" guarda o dia, o valor que saiu de verdade, quem pagou e o comprovante (opcional). A sobra conta o gasto no mês da cobrança, pago ou não; "Pago de verdade no mês" conta só o que já foi pago, no dia do pagamento.
+- **Anexo** (opcional) em cada cobrança: a nota ou o print da cobrança, foto ou PDF de verdade, até 8 MB. Dá para pôr ao cadastrar ou anotar, ou depois em "Anexar", e trocar ou tirar em "Corrigir".
+- **Encerrar** para de contar e guarda o que já foi cobrado. **Excluir** tira o gasto de todos os meses (fica guardado no banco, com quem excluiu).
 
 As contas ficam em `src/gastos.js` (em centavos, sem ler o banco na função `calcular`), as gravações em `src/gastos-api.js` e a tela em `public/gastos.js`. Os restaurantes não recebem nada disso.
 

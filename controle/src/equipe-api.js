@@ -15,7 +15,7 @@ const COOKIE = 'controle_sessao';
 const OPCOES = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600e3 };
 
 /* Corpo até 100 kb; só o que leva arquivo ("Marcar como paga" e os gastos, com anexo) aceita mais, e só depois do login (lá embaixo) */
-const COM_ARQUIVO = /^\/(faturas\/\d+\/pagar|gastos|gastos\/\d+\/pagamentos|pagamentos\/\d+)\/?$/;
+const COM_ARQUIVO = /^\/(faturas\/\d+\/pagar|gastos|gastos\/\d+\/pagamentos|pagamentos\/\d+(\/pagar)?)\/?$/;
 const jsonPadrao = express.json({ limit: '100kb' }), jsonComprovante = express.json({ limit: '12mb' });
 r.use((req, res, next) => (['POST', 'PUT'].includes(req.method) && COM_ARQUIVO.test(req.path) ? next() : jsonPadrao(req, res, next)));
 /* Só aceita gravação em JSON vinda da própria tela (protege contra formulário de outro site) */
