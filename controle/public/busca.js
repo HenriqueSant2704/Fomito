@@ -1,7 +1,7 @@
 /* Busca rápida (Ctrl K, ou o botão Buscar no topo): acha cliente, tela ou ação e abre com o teclado.
    Cada resultado usa os mesmos atributos dos botões das telas (data-ir, data-glancar), então o clique já sabe o que fazer. */
 window.buscaRapida = (C) => {
-  const { esc, svg, marca, sisDe, abrir, fechar } = C;
+  const { esc, svg, av, sisDe, abrir, fechar } = C;
   const limpo = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let foco = 0;
   const ACOES = [
@@ -14,7 +14,7 @@ window.buscaRapida = (C) => {
   function resultados(t) {
     const q = limpo(t).trim(), bate = (...x) => q.split(/\s+/).every((p) => limpo(x.join(' ')).includes(p));
     const cl = C.dados().restaurantes.filter((r) => bate(r.nome, r.cidade, r.responsavel, sisDe(r).nome)).slice(0, q ? 7 : 4)
-      .map((r) => ({ ic: marca(sisDe(r)), t: r.nome, s: [sisDe(r).nome, r.cidade, r.ativo ? '' : 'cancelado'].filter(Boolean).join(', '), at: `data-ir="r-${r.id}"` }));
+      .map((r) => ({ ic: av(r), t: r.nome, s: [sisDe(r).nome, r.cidade, r.ativo ? '' : 'cancelado'].filter(Boolean).join(', '), at: `data-ir="r-${r.id}"` }));
     const ac = ACOES.filter(([n, s]) => bate(n, s)).slice(0, q ? 6 : 5).map(([n, s, i, at]) => ({ ic: `<span class="ico roxo">${svg(i)}</span>`, t: n, s, at }));
     return q ? [...cl, ...ac] : [...ac, ...cl];
   }

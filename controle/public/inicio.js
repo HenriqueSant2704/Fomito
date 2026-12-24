@@ -1,20 +1,21 @@
 /* Início: o caminho do dinheiro no mês (de onde veio, para onde foi), os meses, os sistemas e o que precisa de vocês.
    O app.js chama telaInicio(...) e passa as ferramentas dele. A faixa dos meses também é usada na tela Dinheiro. */
 window.telaInicio = (C) => {
-  const { esc, brl, br, svg, marca, mesDeAno, nomeRef, curtoRef, antRef, dias, plural, quantos, nomeS, sisDe, acharS } = C;
+  const { esc, brl, br, svg, marca, av, mesDeAno, nomeRef, curtoRef, antRef, dias, plural, quantos, nomeS } = C;
   const D = () => C.dados();
   const celular = () => window.matchMedia('(max-width: 860px)').matches;
 
   /* ---------- o caminho do dinheiro ----------
      Cada faixa tem a grossura do valor. À esquerda, os sistemas que trouxeram dinheiro; à direita, gastos, investimentos e a parte de cada sócio.
+     Branco é o que entra e o que sobra; grafite é o que sai.
      Se saiu mais do que entrou, a diferença aparece à esquerda como "Faltou". */
   function lados(m) {
     const ent = m.sistemas.filter((x) => x.entrou > 0).sort((a, b) => b.entrou - a.entrou)
-      .map((x) => ({ nome: x.sistema_id == null ? 'neorq' : nomeS(x.sistema_id), v: x.entrou, ir: `data-irgastos="${x.sistema_id ?? 'geral'}"`, cor: '#9B5CFF' }));
-    if (ent.length > 4) { const r = ent.splice(3); ent.push({ nome: `Outros ${r.length}`, v: r.reduce((t, x) => t + x.v, 0), ir: 'data-irgastos="todos"', cor: '#9B5CFF' }); }
-    if (m.sobra < 0) ent.push({ nome: 'Faltou', v: -m.sobra, ir: 'data-irgastos="todos"', cor: '#FF9C8F' });
-    const sai = [['Gastos', m.manter, 'data-irtipo="gasto"', '#7E57E0'], ['Investimentos', m.investido, 'data-irtipo="investimento"', '#A877FF'],
-      ...m.partes.map((p, i) => [p.nome, p.lucro, 'data-irtipo="socios"', i ? '#E2C8FF' : '#CFA6FF'])].filter((x) => x[1] > 0).map(([nome, v, ir, cor]) => ({ nome, v, ir, cor }));
+      .map((x) => ({ nome: x.sistema_id == null ? 'neorq' : nomeS(x.sistema_id), v: x.entrou, ir: `data-irgastos="${x.sistema_id ?? 'geral'}"`, cor: '#fff' }));
+    if (ent.length > 4) { const r = ent.splice(3); ent.push({ nome: `Outros ${r.length}`, v: r.reduce((t, x) => t + x.v, 0), ir: 'data-irgastos="todos"', cor: '#fff' }); }
+    if (m.sobra < 0) ent.push({ nome: 'Faltou', v: -m.sobra, ir: 'data-irgastos="todos"', cor: '#fff', falta: true });
+    const sai = [['Gastos', m.manter, 'data-irtipo="gasto"', '#201D28'], ['Investimentos', m.investido, 'data-irtipo="investimento"', '#201D28'],
+      ...m.partes.map((p, i) => [p.nome, p.lucro, 'data-irtipo="socios"', '#fff'])].filter((x) => x[1] > 0).map(([nome, v, ir, cor]) => ({ nome, v, ir, cor }));
     return { ent, sai };
   }
   function caminho(m, animar) {
@@ -28,21 +29,20 @@ window.telaInicio = (C) => {
     const por = (l) => { let y = (H - altura(l, k)) / 2, c = topoMeio; return l.map((x) => { const e = Math.max(x.v * k, 3), s = Math.max(x.v * k, slot), n = { ...x, e, y: y + (s - e) / 2, c, em: x.v * k }; y += s + vao; c += x.v * k; return n; }); };
     const fita = (x1, a, ea, x2, b, eb) => { const mx = (x1 + x2) / 2; return `M${x1} ${a}C${mx} ${a} ${mx} ${b} ${x2} ${b}V${b + eb}C${mx} ${b + eb} ${mx} ${a + ea} ${x1} ${a + ea}z`; };
     const eixo = (x1, a, x2, b) => { const mx = (x1 + x2) / 2; return `M${x1} ${a}C${mx} ${a} ${mx} ${b} ${x2} ${b}`; };
-    let defs = '', faixas = '', gotas = '', nos = '';
+    let faixas = '', gotas = '', nos = '';
     const lado = (l, dir) => por(l).forEach((n, i) => {
-      const id = (dir ? 's' : 'e') + i, x1 = dir ? meio + 7 : LW + 7, x2 = dir ? W - LW - 7 : meio - 7, ty = n.y + n.e / 2;
-      defs += `<linearGradient id="g${id}"><stop stop-color="${dir ? '#8F47F7' : n.cor}"/><stop offset="1" stop-color="${dir ? n.cor : '#8F47F7'}"/></linearGradient>`;
+      const x1 = dir ? meio + 7 : LW + 7, x2 = dir ? W - LW - 7 : meio - 7, ty = n.y + n.e / 2;
       const p = dir ? fita(x1, n.c, n.em, x2, n.y, n.e) : fita(x1, n.y, n.e, x2, n.c, n.em), e = dir ? eixo(x1, n.c + n.em / 2, x2, ty) : eixo(x1, ty, x2, n.c + n.em / 2);
-      faixas += `<path class="fita" d="${p}" fill="url(#g${id})" ${n.ir}><title>${esc(n.nome)}: ${brl(n.v)}</title></path>`;
-      gotas += `<path d="${e}" style="animation-delay:-${(i * .7 + (dir ? .4 : 0)).toFixed(1)}s"/>`;
+      faixas += `<path class="fita${n.falta ? ' falta' : ''}" d="${p}" fill="${n.cor}" ${n.ir}><title>${esc(n.nome)}: ${brl(n.v)}</title></path>`;
+      gotas += `<path${n.cor === '#fff' && !n.falta ? '' : ' class="esc"'} d="${e}" style="animation-delay:-${(i * .7 + (dir ? .4 : 0)).toFixed(1)}s"/>`;
       const nx = dir ? W - LW - 7 : LW, tx = dir ? W - LW + 12 : LW - 11, an = dir ? 'start' : 'end';
       nos += `<g class="no" ${n.ir} tabindex="0" role="button" aria-label="${esc(n.nome)}: ${brl(n.v)}"><rect x="${dir ? W - LW : 0}" y="${ty - slot / 2}" width="${LW}" height="${slot}" fill="transparent"/><rect x="${nx}" y="${n.y}" width="7" height="${n.e}" rx="${Math.min(3.5, n.e / 2)}" fill="${n.cor}"/>
         <text x="${tx}" y="${ty - 4}" text-anchor="${an}">${esc(n.nome)}</text><text class="v" x="${tx}" y="${ty + (cel ? 14 : 17)}" text-anchor="${an}">${cel ? brl(n.v).replace('R$', '').trim() : brl(n.v)}</text></g>`;
     });
     lado(ent, false); lado(sai, true);
     /* o risco do meio é o caixa da neorq: tudo passa por ele */
-    return `<svg class="caminho${animar ? ' abre' : ''}" viewBox="0 0 ${W} ${H}" role="group" aria-label="Caminho do dinheiro em ${mesDeAno(m.ref).toLowerCase()}"><defs>${defs}</defs>${faixas}<g class="gotas" aria-hidden="true">${gotas}</g>
-      <rect x="${meio - 7}" y="${topoMeio - 6}" width="14" height="${ht + 12}" rx="7" fill="#fff"/>${nos}</svg>`;
+    return `<svg class="caminho${animar ? ' abre' : ''}" viewBox="0 0 ${W} ${H}" role="group" aria-label="Caminho do dinheiro em ${mesDeAno(m.ref).toLowerCase()}">${faixas}<g class="gotas" aria-hidden="true">${gotas}</g>
+      <rect x="${meio - 7}" y="${topoMeio - 6}" width="14" height="${ht + 12}" rx="7" fill="#201D28"/>${nos}</svg>`;
   }
 
   /* ---------- faixa dos meses: tocar num mês muda a tela inteira ---------- */
@@ -84,7 +84,7 @@ window.telaInicio = (C) => {
       corpo: `${anotar ? `<div class="faixa mel">${svg('alerta')}<div><b>Falta anotar ${anotar === 1 ? 'o valor de um gasto' : `o valor de ${anotar} gastos`}</b>Sem isso, a sobra aparece maior do que é.</div><button class="btn peq" data-irtipo="contas">Anotar agora</button></div>` : ''}
       <div class="sistemas">${D().sistemas.map((s) => cartaoSistema(s, m)).join('')}${cartaoSistema(null, m)}</div>
       <div class="trio"><div>
-       <section class="cartao lista"><div class="secao__cab"><h2>Precisa de vocês</h2>${precisa.length ? `<span class="conta">${precisa.length}</span>` : ''}</div>${precisa.slice(0, 5).map((f) => `<div class="acao clic" data-fat="${f.id}">${marca(sisDe(f.r))}<div class="acao__info"><b>${esc(f.r.nome)}</b><span>${f.situacao === 'em_analise' ? 'Mandou comprovante de ' + brl(f.valor) : `${brl(f.valor)}, venceu há ${plural(dias(f.vencimento, D().hoje), 'dia', 'dias')}`}</span></div>${f.situacao === 'em_analise' ? `<button class="btn peq pri" data-conf="${f.id}">Conferir</button>` : `<button class="btn peq lil" data-lemb="${f.id}">Lembrar</button>`}</div>`).join('')
+       <section class="cartao lista"><div class="secao__cab"><h2>Precisa de vocês</h2>${precisa.length ? `<span class="conta">${precisa.length}</span>` : ''}</div>${precisa.slice(0, 5).map((f) => `<div class="acao clic" data-fat="${f.id}">${av(f.r)}<div class="acao__info"><b>${esc(f.r.nome)}</b><span>${f.situacao === 'em_analise' ? 'Mandou comprovante de ' + brl(f.valor) : `${brl(f.valor)}, venceu há ${plural(dias(f.vencimento, D().hoje), 'dia', 'dias')}`}</span></div>${f.situacao === 'em_analise' ? `<button class="btn peq pri" data-conf="${f.id}">Conferir</button>` : `<button class="btn peq lil" data-lemb="${f.id}">Lembrar</button>`}</div>`).join('')
         || `<div class="vazio">${svg('escudo')}${n ? 'Tudo em ordem. Nenhum comprovante esperando e ninguém atrasado.' : 'Nenhum cliente ainda. Cadastre o primeiro em Clientes.'}</div>`}</section>
        <section class="cartao lista"><div class="secao__cab"><h2>Vem por aí</h2></div>${vem.slice(0, 4).map((d) => `<div class="acao clic" data-ir="cobranca"><div class="data"><b>${d.slice(8)}</b><span>${curtoRef(d.slice(0, 7)).toLowerCase()}</span></div><div class="acao__info"><b class="num">${brl(porDia[d].reduce((t, f) => t + f.valor, 0))}</b><span>${nomes(porDia[d])}</span></div></div>`).join('') || '<p class="acao suave">Nada vence nos próximos 30 dias.</p>'}</section></div>
        <section class="cartao secao"><div class="secao__cab"><h2>Aconteceu há pouco</h2></div>${C.atividade(5)}</section></div>`,

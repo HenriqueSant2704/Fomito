@@ -35,7 +35,7 @@ const sisDe = (r) => acharS(r.sistema_id);
 const nomeS = (id) => (id == null ? 'neorq (geral)' : acharS(id)?.nome || '');
 const quantos = (s, n) => plural(n, s.cliente_um, s.cliente_varios);
 const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const av = (r, g) => marca(sisDe(r), g ? 'g' : '');
+const av = (r) => `<span class="ini" aria-hidden="true">${esc(r.nome.replace(/^(clube|restaurante|bar|lanchonete|pizzaria)\s+/i, '')[0] || '')}</span>`;
 const numFat = (f) => sisDe(f.r).prefixo + '-' + f.referencia;
 /** Botões de escolher um só (Todos, Fomito, SocietyClub...) */
 const seg = (ops, atual, attr, nome) => `<div class="seg" role="group" aria-label="${nome}">${ops.map(([v, t, q]) => `<button data-${attr}="${v}" class="${String(v) === String(atual) ? 'ativo' : ''}" aria-pressed="${String(v) === String(atual)}">${esc(t)}${q != null ? `<span>${q}</span>` : ''}</button>`).join('')}</div>`;
@@ -257,7 +257,7 @@ T.rest = (r) => {
   return {
     voltar: ['clientes', 'Clientes'], tit: esc(r.nome), sub: `${esc(sis.nome)}, ${esc(sis.cliente_um)}`,
     dir: `<button class="btn pri" data-lancar="${r.id}">${svg('mais')}<span>Lançar<span class="so-pc"> fatura</span></span></button>`,
-    palco: `<div class="perfil">${av(r, true)}<div><div class="selos">${s.selo}${r.suspenso_em ? pilula('p-vencida', 'cadeado', 'Acesso suspenso') : ''}</div><div class="perfil__meta">${meta.map(([v, i]) => `<span>${svg(i)}${esc(v)}</span>`).join('')}</div></div>
+    palco: `<div class="perfil">${marca(sis, 'g')}<div><div class="selos">${s.selo}${r.suspenso_em ? pilula('p-vencida', 'cadeado', 'Acesso suspenso') : ''}</div><div class="perfil__meta">${meta.map(([v, i]) => `<span>${svg(i)}${esc(v)}</span>`).join('')}</div></div>
       <div class="perfil__acoes">${numeroZap(r) ? `<a class="btn" href="https://wa.me/${numeroZap(r)}" target="_blank" rel="noopener">${svg('conversa')}WhatsApp</a>` : ''}<button class="btn" data-editar="${r.id}">${svg('editar')}Editar</button></div></div>
      <div class="metricas">
       ${met('Mensalidade agora', brl(valorAtual(r)), !r.ativo ? 'cancelado, não gera mais faturas' : naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + diaR(r))}
@@ -289,7 +289,7 @@ T.cobranca = () => {
   const cartao = (f) => {
     const d = dias(D.hoje, f.vencimento), n = f.lembretes.length;
     const linha = { vencida: `Venceu há ${plural(-d, 'dia', 'dias')}${n ? `, ${plural(n, 'lembrete', 'lembretes')}` : ''}`, em_analise: `Mandou em ${br(dia(f.enviado_em || f.criado_em)).slice(0, 5)}`, em_aberto: d === 0 ? 'Vence hoje' : d === 1 ? 'Vence amanhã' : `Vence em ${plural(d, 'dia', 'dias')}`, paga: `Pagou em ${br(f.data_pagamento).slice(0, 5)}` }[f.situacao];
-    return `<article class="ficha clic" data-fat="${f.id}" tabindex="0"><div class="nome">${av(f.r)}<div><b>${esc(f.r.nome)}</b><small>${nomeRef(f.referencia)}</small></div></div><div class="ficha__v"><strong class="num">${brl(f.valor)}</strong><span>${linha}</span></div>
+    return `<article class="ficha clic" data-fat="${f.id}" tabindex="0"><div class="nome">${av(f.r)}<div><b>${esc(f.r.nome)}</b><small>${esc(sisDe(f.r).nome)}, ${curtoRef(f.referencia).toLowerCase()}/${f.referencia.slice(0, 4)}</small></div></div><div class="ficha__v"><strong class="num">${brl(f.valor)}</strong><span>${linha}</span></div>
       ${f.situacao === 'vencida' ? `<button class="btn peq lil" data-lemb="${f.id}">${svg('conversa')}Lembrar no WhatsApp</button>` : f.situacao === 'em_analise' ? `<button class="btn peq pri" data-conf="${f.id}">${svg('ok', 2.4)}Conferir</button>` : ''}</article>`;
   };
   const coluna = (cls, nome, l, vazio) => `<section class="coluna ${cls}${l.length ? '' : ' sem'}"><header><i class="gota ${cls}"></i><h2>${nome}</h2><span>${l.length}</span><b class="num">${brl(soma(l))}</b></header>${l.slice(0, 12).map(cartao).join('') || `<p>${vazio}</p>`}${l.length > 12 ? `<p>e mais ${l.length - 12}</p>` : ''}</section>`;
@@ -814,7 +814,7 @@ function aplicarRota() {
 
 function telaEntrar() {
   fechar(); fecharGaveta();
-  $('#raiz').innerHTML = `<div class="entrar"><div class="entrar__marca" aria-hidden="true"><img src="img/neorq-simbolo.svg" alt=""></div><form id="fEntrar"><img src="${LOGO}" alt="neorq"><div class="entrar__sub">Controle</div>
+  $('#raiz').innerHTML = `<div class="entrar"><div class="entrar__marca" aria-hidden="true"><svg viewBox="806 34 209 260"><g fill="none" stroke="#fff"><ellipse stroke-width="51" cx="909" cy="131" rx="77" ry="71.5"/><path stroke-width="54" d="M988 42V236"/></g><rect x="961" y="208" width="54" height="86" rx="27" fill="#201D28"/></svg></div><form id="fEntrar"><img src="${LOGO}" alt="neorq"><div class="entrar__sub">Controle</div>
    <label for="eNome">Nome</label><input class="campo" id="eNome" autocomplete="username" autocapitalize="words" required>
    <label for="eSenha">Senha</label><div class="olho"><input class="campo" type="password" id="eSenha" autocomplete="current-password" required><button type="button" id="verSenha" aria-label="Mostrar a senha" aria-pressed="false">${svg('olho')}</button></div>
    <div class="erro" id="eErro" role="alert"></div><button class="btn pri">Entrar</button>
@@ -859,7 +859,7 @@ window.matchMedia('(max-width: 860px)').addEventListener('change', () => { if ([
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); });
 
 /* Ganhos e gastos (gastos.js) e Novo cliente, Sistemas e ligação (sistemas.js) */
-const ferramentas = { $, esc, brl, br, dia, svg, marca, seg, pilula, nomeRef, mesDeAno, curtoRef, proxRef, antRef, vencDe, dinheiro, num, plural, quantos, maiuscula, nomeS, acharS, acharR, sisDe, textoPromo, mensagem, api, carregar, fazer, toast, ir, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo, mostrarChave, lancarFatura: () => formFatura(rota.startsWith('r-') ? +rota.slice(2) : 0), dados: () => D, rota: () => rota,
+const ferramentas = { $, esc, brl, br, dia, svg, marca, av, seg, pilula, nomeRef, mesDeAno, curtoRef, proxRef, antRef, vencDe, dinheiro, num, plural, quantos, maiuscula, nomeS, acharS, acharR, sisDe, textoPromo, mensagem, api, carregar, fazer, toast, ir, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo, mostrarChave, lancarFatura: () => formFatura(rota.startsWith('r-') ? +rota.slice(2) : 0), dados: () => D, rota: () => rota,
   /* para o Início */ dias, todas, atividade: (n) => linhaTempo(eventos(todasMesmo(), true).filter((e) => !e.auto).slice(0, n), 'Nada aconteceu ainda.'), faltasAnotar: () => Gastos.faltas().length, mesAberto: () => Gastos.mesAberto(), faixaMeses: (r) => Inicio.meses(r) };
 const Gastos = window.telaGastos(ferramentas), Sistemas = window.telaSistemas(ferramentas), Inicio = window.telaInicio(ferramentas);
 window.buscaRapida(ferramentas);

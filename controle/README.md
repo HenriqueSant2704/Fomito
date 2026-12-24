@@ -13,10 +13,10 @@ Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, se
 - Marca: o Controle usa a da neorq; o cliente do Fomito continua vendo a do Fomito.
 - O banco só ganhou tabelas e colunas: a versão anterior do código continua funcionando com ele.
 
-## As telas (visual roxo, 24/12)
+## As telas (24/12)
 
 Quatro partes no menu: **Início** (`public/inicio.js`: a sobra do mês, o caminho do dinheiro e o que precisa de vocês), **Clientes**, **Cobrança** (quadro do mês, comprovantes e lembretes) e **Dinheiro** (`public/gastos.js`). Sistemas e Regras ficam embaixo. `Ctrl K` abre a busca (`public/busca.js`).
-O mês escolhido no Início é o mesmo do Dinheiro. O fundo roxo ("palco") e a folha clara são montados no `render()` de `public/app.js`; as cores ficam no começo de `public/estilo.css`. Os movimentos só acontecem ao trocar de tela ou de mês e param para quem pediu menos movimento no aparelho.
+O mês escolhido no Início é o mesmo do Dinheiro. As cores são as três da logo: menu grafite, topo roxo ("palco") e folha branca; vermelho só para o que venceu ou deu errado. São montados no `render()` de `public/app.js`; as cores ficam no começo de `public/estilo.css`. Os movimentos só acontecem ao trocar de tela ou de mês e param para quem pediu menos movimento no aparelho.
 
 ## Como ele se liga aos restaurantes
 
