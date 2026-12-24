@@ -126,19 +126,20 @@ r.get('/tudo', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-const MES = /^\d{4}-(0[1-9]|1[0-2])$/, DATA = /^\d{4}-\d{2}-\d{2}$/;
+/* Mês "AAAA-MM" de um ano possível (2020 a 2099) */
+const MES = /^20[2-9]\d-(0[1-9]|1[0-2])$/;
+const { dataValida } = regras;
+const vencValido = (d) => dataValida(d) && MES.test(d.slice(0, 7)); // o vencimento pode ser no futuro, mas não em 2206
 /* Valores acima disso são erro de digitação (e não cabem no banco) */
-const VALOR_MAX = 100000;
-/** Data de verdade "AAAA-MM-DD" (recusa 2026-13-45 e 2026-02-30) */
-const dataValida = (d) => { if (!DATA.test(d || '')) return false; const t = new Date(d + 'T12:00:00Z'); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; };
+const VALOR_MAX = 100000, valorOk = (v) => v >= 0.01 && v <= VALOR_MAX;
 
 function dadosRestaurante(b) {
   const nome = String(b.nome || '').trim();
   const valor = Number(b.valor);
   const inicio = String(b.inicio || '');
   if (!nome) return { erro: 'Falta o nome do cliente.', campo: 'nome' };
-  if (!(valor > 0 && valor <= VALOR_MAX)) return { erro: 'Valor da mensalidade inválido.' };
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(inicio)) return { erro: 'Mês da primeira mensalidade inválido.' };
+  if (!valorOk(valor)) return { erro: 'Valor da mensalidade inválido.' };
+  if (!MES.test(inicio)) return { erro: 'Mês da primeira mensalidade inválido.' };
   /* Promoção: valor vazio ou 0 = sem promoção */
   const promoValor = b.promo_valor == null || b.promo_valor === '' ? null : Number(b.promo_valor);
   const promoMeses = Math.round(Number(b.promo_meses) || 0);
@@ -360,6 +361,7 @@ r.post('/restaurantes/:id/reativar', async (req, res, next) => {
       `UPDATE faturas SET estado='aberta', cancelada_em=NULL, cancelada_por=NULL, cancelada_motivo=NULL, cancelada_junto=false
         WHERE restaurante_id=$1 AND estado='cancelada' AND cancelada_junto AND referencia >= $2`, [id, desde]);
     await c.query('COMMIT');
+    await regras.revalorizarAbertas(id); // a mensalidade pode ter mudado enquanto ele estava cancelado
     await regras.gerarFaturas(id);
     res.json({ ok: true });
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); next(e); } finally { c.release(); }
@@ -389,8 +391,8 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
     const id = Number(req.params.id) || 0, b = req.body || {};
     const ref = String(b.referencia || ''), valor = Number(b.valor);
     if (!MES.test(ref)) return res.status(400).json({ erro: 'Escolha o mês da fatura.' });
-    if (!(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
-    if (b.vencimento && !dataValida(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
+    if (!valorOk(valor)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
+    if (b.vencimento && !vencValido(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
     const rg = await regras.lerRegras();
     let venc = dataValida(b.vencimento) ? b.vencimento : null; // sem data: o dia do restaurante (abaixo)
     const nota = b.nota ? String(b.nota).trim().slice(0, 300) || null : null;
@@ -404,8 +406,9 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
     let fid;
     if (ex[0]) { /* o mês tinha uma fatura cancelada: ela volta, lançada à mão */
       await db.query(`UPDATE faturas SET estado='aberta', valor=$2, vencimento=$3, nota=$4, origem='manual', criado_em=now(), criado_por=$5,
-        cancelada_em=NULL, cancelada_por=NULL, cancelada_motivo=NULL, recusa_motivo=NULL, comprovante=NULL, comprovante_nome=NULL,
-        comprovante_tipo=NULL, enviado_em=NULL, data_pagamento=NULL, observacao=NULL WHERE id=$1`, [ex[0].id, valor, venc, nota, req.usuario.nome]);
+        cancelada_em=NULL, cancelada_por=NULL, cancelada_motivo=NULL, cancelada_junto=false, recusa_motivo=NULL, comprovante=NULL, comprovante_nome=NULL,
+        comprovante_tipo=NULL, enviado_em=NULL, data_pagamento=NULL, observacao=NULL, pago_por_nos=false, confirmado_em=NULL, confirmado_por=NULL
+        WHERE id=$1 AND estado='cancelada'`, [ex[0].id, valor, venc, nota, req.usuario.nome]);
       fid = ex[0].id;
     } else {
       const { rows } = await db.query(
@@ -422,8 +425,8 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
 r.put('/faturas/:id', async (req, res, next) => {
   try {
     const b = req.body || {}, valor = Number(b.valor);
-    if (!(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
-    if (!dataValida(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
+    if (!valorOk(valor)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
+    if (!vencValido(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
     const { rows } = await db.query(
       `UPDATE faturas SET valor=$2, vencimento=$3, nota=$4, origem='manual' WHERE id=$1 AND estado='aberta' RETURNING id`,
       [Number(req.params.id) || 0, valor, b.vencimento, b.nota ? String(b.nota).trim().slice(0, 300) || null : null]);
@@ -463,11 +466,15 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* data_pagamento é opcional: o dia em que o dinheiro caiu, se o que o cliente informou estiver errado (é ele que decide o mês do ganho) */
 r.post('/faturas/:id/confirmar', async (req, res, next) => {
   try {
+    const caiu = req.body?.data_pagamento ?? null;
+    if (caiu !== null && !dataValida(caiu)) return res.status(400).json({ erro: 'Confira o dia em que o dinheiro caiu.' });
+    if (caiu > regras.hoje()) return res.status(400).json({ erro: 'O dia em que o dinheiro caiu não pode ser no futuro.' });
     const { rows } = await db.query(
-      `UPDATE faturas SET estado='paga', confirmado_em=now(), confirmado_por=$2 WHERE id=$1 AND estado='analise' RETURNING id`,
-      [Number(req.params.id) || 0, req.usuario.nome]);
+      `UPDATE faturas SET estado='paga', pago_por_nos=false, data_pagamento=COALESCE($3::date, data_pagamento), confirmado_em=now(), confirmado_por=$2
+       WHERE id=$1 AND estado='analise' RETURNING id`, [Number(req.params.id) || 0, req.usuario.nome, caiu]);
     if (!rows[0]) return res.status(409).json({ erro: 'Esta fatura não está esperando conferência.' });
     res.json({ ok: true });
   } catch (e) { next(e); }

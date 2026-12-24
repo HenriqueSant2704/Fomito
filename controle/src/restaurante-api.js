@@ -69,8 +69,7 @@ r.post('/faturas/:id/comprovante', express.json({ limit: '12mb' }), async (req, 
     if (arquivo.length > LIMITE) return res.status(413).json({ erro: 'O comprovante passa de 8 MB.' });
     if (!confere(arquivo, tipo)) return res.status(400).json({ erro: 'O arquivo não parece ser uma foto ou um PDF.' });
     /* Data do pagamento: data de verdade e não no futuro (amanhã ainda passa, por causa do fuso) */
-    const dt = /^\d{4}-\d{2}-\d{2}$/.test(data_pagamento || '') ? new Date(data_pagamento + 'T12:00:00Z') : null;
-    const valida = !!dt && !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === data_pagamento;
+    const valida = regras.dataValida(data_pagamento);
     const amanha = new Date(Date.parse(regras.hoje() + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
     if (valida && data_pagamento > amanha) return res.status(400).json({ erro: 'A data do pagamento não pode ser no futuro.' });
     const data = valida ? data_pagamento : regras.hoje();

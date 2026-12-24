@@ -129,6 +129,7 @@ window.telaSistemas = (C) => {
     if (outro() && !v('nSisNome')) return erro('Escreva o nome do sistema.', '#nSisNome');
     if (!v('nNome')) return erro('Escreva o nome do cliente.', '#nNome');
     if (!(num(v('nVal')) > 0)) return erro('Confira a mensalidade. Exemplo: 390,00', '#nVal');
+    if (v('nPromo') && Number.isNaN(num(v('nPromo')))) return erro('Confira o valor da promoção, ou deixe vazio. Exemplo: 100,00', '#nPromo');
     if (la) {
       if (!v('nCid')) return erro('Escreva a cidade.', '#nCid');
       if (!v('nResp')) return erro('Escreva o nome do responsável. Ele será o administrador.', '#nResp');

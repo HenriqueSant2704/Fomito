@@ -7,16 +7,11 @@ const { SOCIOS, EQUIPE, CATEGORIAS, REPETE, lancarCertos } = require('./gastos')
 
 const r = express.Router();
 r.use(express.json({ limit: '12mb' })); // quem leva anexo chega aqui sem ter sido lido (ver COM_ARQUIVO na equipe-api)
-const VALOR_MAX = 100000, DATA_MIN = '2020-01-01';
+const VALOR_MAX = 100000;
 const rota = (fn) => (req, res, next) => fn(req, res).catch(next);
 const recusa = (res, erro, status = 400) => res.status(status).json({ erro });
 const texto = (v, max) => String(v ?? '').trim().slice(0, max);
-/** Data de verdade "AAAA-MM-DD", de 2020 em diante */
-function dataOk(d) {
-  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < DATA_MIN) return false;
-  const t = new Date(d + 'T12:00:00Z');
-  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
-}
+const dataOk = regras.dataValida;
 const quemOk = (q) => q === EQUIPE || SOCIOS.includes(q);
 const valorOk = (v, min) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= VALOR_MAX;
 

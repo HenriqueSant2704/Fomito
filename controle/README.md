@@ -79,6 +79,8 @@ Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das R
 - Comprovante: só foto (JPG, PNG, WEBP) ou PDF de verdade (os primeiros bytes do arquivo são conferidos) e data do pagamento que não seja no futuro. A foto abre isolada no controle.
 - Valores acima de R$ 100.000 e datas que não existem são recusados com mensagem.
 - O controle não confere o banco: antes de clicar em Confirmar, conferir o Pix no extrato da conta.
+- Ao confirmar, dá para acertar o **dia em que o dinheiro caiu** (já vem o que o cliente informou): é esse dia que decide o mês do ganho.
+- Datas só de 2020 em diante e valores no formato 200, 200,50 ou 1.234,56 (24/12, varredura): o que não der para entender é recusado, nunca adivinhado. `test/pagamentos.test.js` compara 300 lançamentos misturados com uma conta feita por fora.
 
 ## Dinheiro (23/12, com ganhos e investimentos desde 24/12)
 

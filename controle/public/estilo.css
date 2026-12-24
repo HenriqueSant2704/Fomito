@@ -234,6 +234,7 @@ td .seta, .seta { color: var(--fraco); }
 /* ---------- sistemas e regras ---------- */
 .sis { padding: 22px; } .sis__cab { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; } .sis__cab > div { flex: 1; } .sis__cab small { color: var(--suave); } .sis__cab .mk { width: 44px; height: 44px; border-radius: 11px; }
 .conf { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; padding: 24px; border-top: 1px solid var(--linha2); } .conf:first-child { border-top: 0; } .conf p { color: var(--suave); font-size: 14px; margin-top: 4px; }
+.caiu { margin: 16px 0; } .caiu small { display: block; margin-top: 6px; }
 .campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; } .campos .inteiro { grid-column: 1 / -1; }
 label.rot { display: block; font-size: 14px; font-weight: 700; margin: 10px 0 6px; }
 .campo { width: 100%; border: 1px solid var(--borda-campo); border-radius: 14px; padding: 10px 14px; min-height: 46px; font-size: 16px; background: #fff; } .campo::placeholder { color: #767085; } .campo:focus { outline: 2px solid var(--roxo); border-color: var(--roxo); outline-offset: -1px; }

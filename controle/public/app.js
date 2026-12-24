@@ -19,7 +19,12 @@ const proxRef = (r) => { let [y, m] = r.split('-').map(Number); m++; if (m > 12)
 const antRef = (r) => { let [y, m] = r.split('-').map(Number); m--; if (!m) { m = 12; y--; } return y + '-' + String(m).padStart(2, '0'); };
 const mesDeAno = (r) => MESES[+r.slice(5, 7) - 1] + ' de ' + r.slice(0, 4);
 const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
-const num = (v) => parseFloat(String(v).replace(/\./g, '').replace(',', '.'));
+/** Lê o valor digitado: aceita 3,70 · 3.70 · 1.234,56 · R$ 40. Texto errado = NaN (antes, 150.50 virava 15.050) */
+function num(v) {
+  v = String(v ?? '').replace(/R\$|\s/g, '');
+  if (/^\d+([.,]\d{1,2})?$/.test(v)) return parseFloat(v.replace(',', '.'));
+  return /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(v) ? parseFloat(v.replace(/\./g, '').replace(',', '.')) : NaN;
+}
 const dinheiro = (v) => Number(v).toFixed(2).replace('.', ',');
 const svg = (k, sw = 1.9) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.ICONES[k]}</svg>`;
 
@@ -48,6 +53,8 @@ async function api(caminho, corpo, metodo) {
     method: metodo || (corpo ? 'POST' : 'GET'),
     headers: corpo ? { 'Content-Type': 'application/json' } : {},
     body: corpo ? JSON.stringify(corpo) : undefined,
+  }).catch(() => { /* a internet caiu no meio: pode ter gravado ou não, então repetir sem olhar poderia lançar duas vezes */
+    throw new Error(corpo ? 'A conexão caiu. Recarregue a página e confira se foi salvo antes de repetir.' : 'Sem conexão. Recarregue a página para ver o que há de novo.');
   });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && caminho !== '/entrar') { telaEntrar(); throw new Error('Entre de novo.'); }
@@ -271,6 +278,13 @@ T.rest = (r) => {
   };
 };
 
+/* O dia em que o dinheiro caiu decide em que mês o ganho entra. Vem o que o cliente informou; dá para acertar antes de confirmar.
+   O que foi mudado fica guardado aqui, para não voltar quando a tela se atualiza sozinha. */
+const caiu = {};
+const diaCaiu = (f) => caiu[f.id] ?? f.data_pagamento;
+const campoCaiu = (f, id) => `<div class="caiu"><label class="rot" for="${id}">Dia em que o dinheiro caiu</label><input class="campo" type="date" id="${id}" data-caiu="${f.id}" value="${diaCaiu(f) || ''}" min="2020-01-01" max="${D.hoje}">
+  <small class="fraco">Já vem o dia que o cliente disse. Se no extrato for outro, acerte aqui: o ganho entra no mês desse dia.</small></div>`;
+
 const imagemComp = (f, cls) => f.comprovante_tipo === 'application/pdf'
   ? `<div class="${cls}" style="cursor:default"><a class="btn" href="/api/faturas/${f.id}/comprovante" target="_blank" rel="noopener">${svg('doc')}Abrir o PDF do comprovante</a></div>`
   : `<div class="${cls}" data-zoom="${f.id}" title="Clique para ampliar"><img src="/api/faturas/${f.id}/comprovante" alt="Comprovante enviado por ${esc(f.r.nome)}"></div>`;
@@ -323,6 +337,7 @@ T.comprovantes = () => {
         <div><span>Enviado em</span><b>${br(dia(f.enviado_em))}</b><small>às ${hora(f.enviado_em)}</small></div></div>
        ${f.observacao ? `<div class="aviso rx">${svg('conversa')}<span>Recado do cliente: ${esc(f.observacao)}</span></div>` : ''}
        ${ult ? `<div class="aviso vm">${svg('alerta')}<span>Esta fatura já teve comprovante recusado: ${esc(ult.motivo)} (${br(dia(ult.em))}).</span></div>` : ''}
+       ${campoCaiu(f, 'caiuV')}
        <div class="aviso am">${svg('escudo')}<span>Antes de confirmar, veja no extrato do banco se o valor caiu na conta. O cliente só vê a fatura como paga depois disso.</span></div>
        <div class="acoes"><button class="btn pri" data-ok="${f.id}">${svg('ok', 2.4)}Confirmar pagamento</button><button class="btn nao" data-rec="${f.id}">Recusar</button><button class="btn fant" data-fat="${f.id}">Ver a fatura</button></div></div></section></div>`;
   } else topo = `<section class="cartao vazio">${svg('comp')}<h2 style="color:var(--tinta);margin-bottom:6px">Nenhum comprovante esperando</h2>Quando um cliente mandar o comprovante pelo painel dele, ele aparece aqui para vocês conferirem.</section>`;
@@ -429,6 +444,7 @@ function abrirFatura(id) {
     ${f.observacao && st !== 'cancelada' ? `<div class="aviso rx">${svg('conversa')}<span>Recado do cliente: ${esc(f.observacao)}</span></div>` : ''}
     ${f.nota ? `<div class="aviso rx">${svg('mao')}<span>Anotação de vocês: ${esc(f.nota)}</span></div>` : ''}
     <div class="dados">${dadosF.map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b>${c ? `<small>${c}</small>` : ''}</div>`).join('')}</div>
+    ${st === 'em_analise' ? campoCaiu(f, 'caiuG') : ''}
     ${f.comprovante_nome ? `<h3>Comprovante</h3>${imagemComp(f, 'mini-comp')}` : ''}
     <h3>Histórico</h3>
     ${linhaTempo(eventos([f], false), 'Nada aconteceu ainda.')}
@@ -587,7 +603,7 @@ function formRest(id) {
   <div><label class="rot" for="fZap">WhatsApp do responsável</label><input class="campo" id="fZap" value="${esc(r.whatsapp)}" inputmode="tel" placeholder="(17) 99999-9999"></div>
   <div><label class="rot" for="fVal">Mensalidade (valor normal)</label><input class="campo" id="fVal" inputmode="decimal" value="${dinheiro(r.valor)}"></div>
   <div><label class="rot" for="fIni">Primeira mensalidade</label><select class="campo" id="fIni">${ops.map((o) => `<option value="${o}" ${o === r.inicio ? 'selected' : ''}>${nomeRef(o)}</option>`).join('')}</select></div>
-  <div><label class="rot" for="fDia">Dia do vencimento</label><select class="campo" id="fDia"><option value="" ${r.dia_vencimento ? '' : 'selected'} data-info="o das regras da cobrança">Padrão: todo dia ${D.regras.dia_vencimento}</option>${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${d === r.dia_vencimento ? 'selected' : ''}>Todo dia ${d}</option>`).join('')}</select></div>
+  <div><label class="rot" for="fDia">Dia do vencimento</label><select class="campo" id="fDia"><option value="" ${r.dia_vencimento ? '' : 'selected'}>Todo dia ${D.regras.dia_vencimento} (padrão)</option>${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${d === r.dia_vencimento ? 'selected' : ''}>Todo dia ${d}</option>`).join('')}</select></div>
   <div class="inteiro oculto" id="fDiaTxt"></div>
   <div><label class="rot" for="fPromoVal">Promoção: valor nos primeiros meses</label><input class="campo" id="fPromoVal" inputmode="decimal" placeholder="Sem promoção" value="${r.promo_valor > 0 ? dinheiro(r.promo_valor) : ''}"></div>
   <div><label class="rot" for="fPromoMes">Por quantos meses</label><select class="campo" id="fPromoMes">${[1, 2, 3, 4, 5, 6, 9, 12].map((n) => `<option value="${n}" ${n === (r.promo_meses || 3) ? 'selected' : ''}>${n === 1 ? 'Só o primeiro mês' : 'Os ' + n + ' primeiros meses'}</option>`).join('')}</select></div></div>
@@ -642,7 +658,9 @@ document.addEventListener('click', (e) => {
   if (d.cancrest) return cancelarRest(d.cancrest);
   if (d.reatrest) return reativarRest(d.reatrest);
   if (b.id === 'sair') return fazer(b, async () => { await api('/sair', {}); D = null; fecharGaveta(); telaEntrar(); });
-  if (d.ok) return fazer(b, async () => { const f = acharF(d.ok); await api(`/faturas/${d.ok}/confirmar`, {}); fechar(); await carregar(); toast(`Pagamento confirmado. ${f.r.nome} já vê ${nomeRef(f.referencia)} como Paga.`); });
+  if (d.ok) return fazer(b, async () => {
+    const f = acharF(d.ok); await api(`/faturas/${d.ok}/confirmar`, { data_pagamento: diaCaiu(f) }); delete caiu[d.ok]; fechar(); await carregar(); toast(`Pagamento confirmado. ${f.r.nome} já vê ${nomeRef(f.referencia)} como Paga.`);
+  });
   if (d.chave) {
     if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Clique de novo para confirmar'; b.classList.add('nao'); return; }
     return fazer(b, async () => { const r = acharR(d.chave); const j = await api(`/restaurantes/${d.chave}/chave`, {}); await carregar(); mostrarChave(r, j.chave, false); });
@@ -690,6 +708,7 @@ document.addEventListener('click', (e) => {
   }
   if (b.id === 'salvarFat') {
     const corpo = { valor: num($('#ffVal').value), vencimento: $('#ffVenc').value, nota: $('#ffNota').value.trim() };
+    if (!(corpo.valor > 0)) { $('#ffErro').textContent = 'Confira o valor. Exemplo: 200,00'; $('#ffVal').focus(); return; }
     return fazer(b, async () => {
       try {
         if (d.fid) { await api(`/faturas/${d.fid}`, corpo, 'PUT'); fechar(); await carregar(); toast('Fatura salva.'); }
@@ -706,6 +725,8 @@ document.addEventListener('click', (e) => {
   }
   if (b.id === 'salvarRest') {
     const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, dia_vencimento: $('#fDia').value ? +$('#fDia').value : null, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value };
+    if (!(corpo.valor > 0)) { $('#fErro').textContent = 'Confira a mensalidade. Exemplo: 200,00'; $('#fVal').focus(); return; }
+    if (Number.isNaN(corpo.promo_valor)) { $('#fErro').textContent = 'Confira o valor da promoção, ou deixe vazio. Exemplo: 100,00'; $('#fPromoVal').focus(); return; }
     return fazer(b, async () => {
       try {
         await api(`/restaurantes/${d.id}`, corpo, 'PUT'); fechar(); await carregar(); toast('Dados salvos.');
@@ -730,7 +751,7 @@ J.addEventListener('change', (e) => {
   if (['fPromoMes', 'fIni'].includes(e.target.id)) previaPromo();
   if (e.target.id === 'fDia') previaDia();
 });
-document.addEventListener('change', (e) => { if (e.target.id === 'aPixT') mostrarSenhaPix(); });
+document.addEventListener('change', (e) => { if (e.target.id === 'aPixT') mostrarSenhaPix(); if (e.target.dataset?.caiu) caiu[e.target.dataset.caiu] = e.target.value; });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'busca') { busca = e.target.value; const p = e.target.selectionStart; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(p, p); }
   if (e.target.id === 'cfSenha') $('#cfErro').textContent = '';
