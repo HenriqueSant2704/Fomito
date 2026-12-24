@@ -1,6 +1,6 @@
-/* neorq Controle (Miguel e Lucas) · visual aprovado em 24/12.
-   Pega tudo de /api/tudo e monta as telas: Visão geral, Clientes (com a ficha de cada um), Comprovantes, Lembretes e Regras.
-   Ganhos e gastos ficam em gastos.js; Novo cliente, Sistemas e a ligação com os outros sistemas, em sistemas.js.
+/* neorq Controle (Miguel e Lucas).
+   Pega tudo de /api/tudo e monta as telas: Clientes (com a ficha de cada um), Cobrança (quadro, comprovantes e lembretes) e Regras.
+   Início fica em inicio.js; Dinheiro, em gastos.js; Novo cliente, Sistemas e a ligação com os outros sistemas, em sistemas.js; a busca, em busca.js.
    O detalhe de uma fatura ou de um gasto abre num painel na lateral. */
 {
 const $ = (s) => document.querySelector(s);
@@ -24,8 +24,8 @@ const dinheiro = (v) => Number(v).toFixed(2).replace('.', ',');
 const svg = (k, sw = 1.9) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.ICONES[k]}</svg>`;
 
 let D = null;                    // dados do servidor
-let rota = 'geral';              // geral, clientes, novo, comprovantes, lembretes, gastos, sistemas, ajustes ou r-<id> (ficha do cliente)
-let sisGeral = 'todos', sisCli = 'todos', filtroCli = 'ativos', cliSel = null, busca = '', aba = 'faturas', filtroF = 'todas', compSel = null, gavetaId = null;
+let rota = 'geral';              // geral, clientes, novo, cobranca, comprovantes, lembretes, gastos, sistemas, ajustes ou r-<id> (ficha do cliente)
+let sisCli = 'todos', filtroCli = 'ativos', cliSel = null, busca = '', aba = 'faturas', filtroF = 'todas', compSel = null, gavetaId = null;
 
 /* ---------- sistemas (Fomito, SocietyClub...) ---------- */
 const MARCAS = { fomito: 'img/fomito-simbolo.png', societyclub: 'img/societyclub.svg' }; // os outros usam a marca da neorq
@@ -35,7 +35,7 @@ const sisDe = (r) => acharS(r.sistema_id);
 const nomeS = (id) => (id == null ? 'neorq (geral)' : acharS(id)?.nome || '');
 const quantos = (s, n) => plural(n, s.cliente_um, s.cliente_varios);
 const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const av = (r, g) => marca(sisDe(r), g ? 'g' : '');
+const av = (r) => `<span class="ini" aria-hidden="true">${esc(r.nome.replace(/^(clube|restaurante|bar|lanchonete|pizzaria)\s+/i, '')[0] || '')}</span>`;
 const numFat = (f) => sisDe(f.r).prefixo + '-' + f.referencia;
 /** Botões de escolher um só (Todos, Fomito, SocietyClub...) */
 const seg = (ops, atual, attr, nome) => `<div class="seg" role="group" aria-label="${nome}">${ops.map(([v, t, q]) => `<button data-${attr}="${v}" class="${String(v) === String(atual) ? 'ativo' : ''}" aria-pressed="${String(v) === String(atual)}">${esc(t)}${q != null ? `<span>${q}</span>` : ''}</button>`).join('')}</div>`;
@@ -171,62 +171,9 @@ const linhaTempo = (ev, vazio) => ev.length
   ? `<ul class="tempo">${ev.map((e) => `<li><span class="tempo__p ${e.c}">${svg(e.i, 2.4)}</span><div><b>${esc(e.t)}</b></div><small>${esc(e.s)} · ${quando(e.em)}</small></li>`).join('')}</ul>`
   : `<p class="fraco" style="margin:0">${vazio}</p>`;
 /* ---------- telas ----------
-   Cada tela devolve { tit, sub, dir, corpo }: o título, a linha de baixo, os botões do topo e o conteúdo. */
+   Cada tela devolve { tit, sub, dir, palco, corpo }: o título, a linha de baixo, os botões do topo, o que fica no fundo roxo e o conteúdo. */
 const T = {};
 const cadaMes = (n) => { const ms = []; let m = D.hoje.slice(0, 7); for (let i = 0; i < n; i++) { ms.unshift(m); m = antRef(m); } return ms; };
-
-/** Os últimos 6 meses: o que entrou sobe, o que saiu desce em roxo (a ponta redonda é a da logo) */
-function grafico(cols) {
-  const w = 560, h = 286, topo = 26, pe = 50, b = 26, p = w / cols.length;
-  const mx = Math.max(...cols.map((c) => c.entrou)), mn = Math.max(...cols.map((c) => c.saiu)), k = (h - topo - pe) / ((mx + mn) || 1), y0 = topo + mx * k;
-  const v = (x) => Math.round(x).toLocaleString('pt-BR');
-  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${cols.map((c) => `${nomeRef(c.ref)}: entrou ${brl(c.entrou)}, saiu ${brl(c.saiu)}`).join('. ')}">${cols.map((c, i) => {
-    const x = p * i + p / 2 - b / 2, ha = c.entrou * k, hz = c.saiu * k, u = i === cols.length - 1, r = Math.min(4, ha), q = Math.min(13, hz);
-    return `<g><title>${nomeRef(c.ref)}: entrou ${brl(c.entrou)}, saiu ${brl(c.saiu)}</title><rect x="${p * i}" y="0" width="${p}" height="${h}" fill="transparent"/>
-      ${ha > 1 ? `<path d="M${x} ${y0 - 1}V${y0 - ha + r}q0-${r} ${r}-${r}h${b - 2 * r}q${r} 0 ${r} ${r}V${y0 - 1}z" fill="${u ? '#201D28' : '#6F697D'}"/><text x="${x + b / 2}" y="${y0 - ha - 8}" text-anchor="middle" fill="#1B1922">${v(c.entrou)}</text>` : ''}
-      ${hz > 1 ? `<path d="M${x} ${y0 + 1}h${b}V${y0 + hz - q}a13 ${q} 0 0 1-${b} 0z" fill="${u ? '#7436E8' : '#A884F0'}"/><text x="${x + b / 2}" y="${y0 + hz + 18}" text-anchor="middle" fill="#1B1922">${v(c.saiu)}</text>` : ''}
-      <text x="${x + b / 2}" y="${h - 4}" text-anchor="middle" fill="${u ? '#1B1922' : '#5D5869'}" font-weight="${u ? 700 : 500}">${curtoRef(c.ref)}</text></g>`;
-  }).join('')}<path d="M0 ${y0}H${w}" stroke="#CDC8D6"/></svg>`;
-}
-
-T.geral = () => {
-  const ref = D.hoje.slice(0, 7), s = sisGeral === 'todos' ? null : acharS(sisGeral);
-  const ms = Object.fromEntries(D.dinheiro.meses.map((m) => [m.ref, m])), m = ms[ref];
-  /* a conta do mês inteira ou só a de um sistema */
-  const conta = (x) => { if (!x) return { entrou: 0, manter: 0, investido: 0, sobra: 0 }; if (!s) return x; const y = x.sistemas.find((z) => z.sistema_id === s.id); return y ? { ...y, sobra: y.resultado } : { entrou: 0, manter: 0, investido: 0, sobra: 0 }; };
-  const c = conta(m), fs = todas().filter((f) => doSis(sisGeral, f.r.sistema_id));
-  const falta = fs.filter((f) => f.situacao !== 'paga' && f.vencimento.slice(0, 7) <= ref).reduce((t, f) => t + f.valor, 0);
-  const cols = cadaMes(6).map((r) => { const x = conta(ms[r]); return { ref: r, entrou: x.entrou, saiu: x.manter + x.investido }; });
-  const linha = (id) => m.sistemas.find((x) => x.sistema_id === id) || { entrou: 0, manter: 0, investido: 0, resultado: 0 };
-  const ativos = (x) => D.restaurantes.filter((r) => r.ativo && r.sistema_id === x.id).length;
-  const sis = D.sistemas.map((x) => ({ x, n: ativos(x), ...linha(x.id) })).sort((a, b) => b.resultado - a.resultado || b.n - a.n), geral = linha(null);
-  const linhaSis = (mk, id, nome, sub, l) => `<tr class="clic" data-irgastos="${id}" tabindex="0"><td class="t1"><div class="nome">${mk}<div><b>${esc(nome)}</b><small>${sub}</small></div></div></td><td class="num">${brl(l.entrou)}</td><td class="num">${brl(l.manter + l.investido)}</td><td class="num t2"><b class="${l.resultado < 0 ? 'neg' : ''}">${brl(l.resultado)}</b></td></tr>`;
-  const precisa = [...fs.filter((f) => f.situacao === 'em_analise'), ...fs.filter((f) => f.situacao === 'vencida').sort((a, b) => (a.vencimento < b.vencimento ? -1 : 1))];
-  const proximas = fs.filter((f) => f.situacao === 'em_aberto' && dias(D.hoje, f.vencimento) <= 30).sort((a, b) => (a.vencimento < b.vencimento ? -1 : 1));
-  const atividade = eventos(todasMesmo().filter((f) => doSis(sisGeral, f.r.sistema_id)), true).filter((e) => !e.auto).slice(0, 6);
-  const [mi, lu] = m.partes, anotar = Gastos.faltas().length;
-  const parte = (p) => `<div class="num"><small>${p.nome}</small><b>${brl(p.lucro)}</b>${p.bolso ? `<small>recebe ${brl(p.recebe)}</small>` : ''}</div>`;
-  return {
-    tit: mesDeAno(ref), dir: `${segSis(sisGeral, 'sisgeral')}<button class="btn pri" data-lancarnovo>${svg('mais')}Lançar</button>`,
-    corpo: `${anotar ? `<div class="faixa mel">${svg('alerta')}<div><b>Falta anotar ${anotar === 1 ? 'o valor de um gasto' : `o valor de ${anotar} gastos`}</b>Sem isso, a sobra aparece maior do que é.</div><button class="btn peq" data-ir="gastos">Ver em Ganhos e gastos</button></div>` : ''}
-    <section class="cartao hero"><div><div class="hero__rot">${s ? `Resultado do ${esc(s.nome)} no mês` : 'Sobrou no mês'}</div><div class="hero__v${c.sobra < 0 ? ' neg' : ''}">${brl(c.sobra)}</div>
-      <div class="hero__l"><div>Entrou<b class="num">${brl(c.entrou)}</b></div><div>Gastos<b class="num">${brl(-c.manter)}</b></div><div>Investimentos<b class="num">${brl(-c.investido)}</b></div><div class="sub">Ainda vai entrar<span class="num">${brl(falta)}</span></div></div></div>
-     <div class="graf"><div class="graf__cab"><h2>Últimos 6 meses</h2><div class="leg"><span><i style="background:#201D28"></i>Entrou</span><span><i style="background:#7436E8"></i>Saiu</span></div></div>${grafico(cols)}</div></section>
-    <div class="grade g2 mt">
-     <section class="cartao lista"><div class="secao__cab"><h2>Resultado por sistema</h2></div><table class="stack"><thead><tr><th>Sistema</th><th class="num">Entrou</th><th class="num">Saiu</th><th class="num">Resultado</th></tr></thead><tbody>
-      ${sis.map((x) => linhaSis(marca(x.x), x.x.id, x.x.nome, x.n ? quantos(x.x, x.n) : `Nenhum ${esc(x.x.cliente_um)} ainda`, x)).join('')}${linhaSis(marca(null), 'geral', 'neorq (geral)', 'Gastos da empresa', geral)}</tbody></table></section>
-     <section class="cartao lista"><div class="secao__cab"><h2>Precisa de vocês</h2>${precisa.length > 5 ? `<span class="fraco">${precisa.length}</span>` : ''}</div>
-      ${precisa.slice(0, 5).map((f) => `<div class="acao clic" data-fat="${f.id}">${av(f.r)}<div class="acao__info"><b>${esc(f.r.nome)}</b><span>${f.situacao === 'em_analise' ? 'Mandou o comprovante de ' + brl(f.valor) : `${brl(f.valor)} vencidos em ${br(f.vencimento).slice(0, 5)}`}</span></div>${f.situacao === 'em_analise' ? `<button class="btn peq pri so-pc" data-conf="${f.id}">Conferir</button>` : `<button class="btn peq so-pc" data-lemb="${f.id}">${svg('conversa')}Lembrar</button>`}<span class="so-cel seta">${svg('seta')}</span></div>`).join('')
-        || `<div class="vazio">${svg('escudo')}${D.restaurantes.length ? 'Tudo em ordem: nenhum comprovante esperando e ninguém atrasado.' : 'Nenhum cliente ainda. Comece em Clientes, no botão Novo cliente.'}</div>`}
-      <div class="socios"><div><b>Parte de cada sócio</b><small>${m.pc === 50 ? 'Metade para cada um' : `${String(mi.pc).replace('.', ',')}% Miguel, ${String(lu.pc).replace('.', ',')}% Lucas`}, sobre o que sobrou${s ? ' na empresa toda' : ''}</small></div>${parte(mi)}${parte(lu)}</div></section>
-    </div>
-    <div class="grade g2 mt">
-     <section class="cartao lista"><div class="secao__cab"><h2>Próximos vencimentos</h2></div>${proximas.slice(0, 6).map((f) => `<div class="acao clic" data-fat="${f.id}"><div class="data"><b>${f.vencimento.slice(8)}</b><span>${curtoRef(f.vencimento.slice(0, 7)).toLowerCase()}</span></div><div class="acao__info"><b>${esc(f.r.nome)}</b><span>${esc(sisDe(f.r).nome)}${falta_(f)}</span></div><b class="num">${brl(f.valor)}</b></div>`).join('') || '<p class="acao suave">Nenhuma mensalidade vence nos próximos 30 dias.</p>'}</section>
-     <section class="cartao secao"><div class="secao__cab"><h2>Aconteceu há pouco</h2></div>${linhaTempo(atividade, 'Nada aconteceu ainda.')}</section>
-    </div>`,
-  };
-};
-const falta_ = (f) => { const t = falta(f); return t ? ' · ' + t : ''; };
 
 /** Situação do cliente no mês: atraso de qualquer mês vem primeiro */
 function doMes(r) {
@@ -238,6 +185,14 @@ function doMes(r) {
 }
 const telaLarga = () => window.matchMedia('(min-width: 1241px)').matches;
 
+/** Os últimos 6 meses do cliente, um traço por mês, na cor da situação */
+const NOME_SIT = { paga: 'paga', em_analise: 'para conferir', vencida: 'vencida', em_aberto: 'a vencer' };
+function seisMeses(r) {
+  const porMes = Object.fromEntries(r.faturas.filter((f) => f.situacao !== 'cancelada').map((f) => [f.referencia, f]));
+  return `<span class="tracos">${cadaMes(6).map((m) => { const f = porMes[m]; return `<span title="${nomeRef(m)}: ${f ? NOME_SIT[f.situacao] : 'sem fatura'}"><i class="gota ${f ? GOTA[f.situacao] : ''}"></i><small>${curtoRef(m).toLowerCase()}</small></span>`; }).join('')}</span>`;
+}
+const GOTA = { paga: 'paga', em_analise: 'analise', vencida: 'vencida', em_aberto: 'aberta' };
+
 T.clientes = () => {
   const doFiltro = D.restaurantes.filter((r) => doSis(sisCli, r.sistema_id)), ativos = doFiltro.filter((r) => r.ativo), canc = doFiltro.length - ativos.length;
   const vencidos = ativos.filter((r) => resumo(r).venc.length);
@@ -245,15 +200,18 @@ T.clientes = () => {
   const b = busca.trim().toLowerCase(), base = filtroCli === 'cancelados' ? doFiltro.filter((r) => !r.ativo) : filtroCli === 'vencidos' ? vencidos : ativos;
   const lista = base.filter((r) => !b || [r.nome, r.cidade, r.responsavel].join(' ').toLowerCase().includes(b));
   if (!lista.some((r) => r.id === cliSel)) cliSel = lista[0]?.id || null;
-  const mes = MESES[+D.hoje.slice(5, 7) - 1], sel = acharR(cliSel);
+  const sel = acharR(cliSel), todosAtivos = D.restaurantes.filter((r) => r.ativo);
+  const porMes = (l) => l.reduce((t, r) => t + valorAtual(r), 0);
+  /* cada sistema é um botão que filtra a lista e já conta quanto ele rende por mês */
+  const filtroSis = (v, mk, nome, l, sub) => `<button class="fsis${String(sisCli) === String(v) ? ' ativo' : ''}" data-siscli="${v}" aria-pressed="${String(sisCli) === String(v)}">${mk}<span><b>${esc(nome)}</b><small>${sub}</small></span><strong class="num">${brl(porMes(l))}<small>por mês</small></strong></button>`;
   return {
-    tit: 'Clientes', sub: `${plural(ativos.length, 'ativo', 'ativos')}, ${brl(ativos.reduce((t, r) => t + valorAtual(r), 0))} por mês`,
-    dir: `${segSis(sisCli, 'siscli')}<button class="btn pri" data-ir="novo">${svg('mais')}<span>Novo<span class="so-pc"> cliente</span></span></button>`,
+    tit: 'Clientes', dir: `<button class="btn pri" data-ir="novo">${svg('mais')}<span>Novo<span class="so-pc"> cliente</span></span></button>`,
+    palco: `<div class="fsiss">${filtroSis('todos', `<span class="mk todos">${svg('clientes')}</span>`, 'Todos', todosAtivos, plural(todosAtivos.length, 'cliente', 'clientes'))}${D.sistemas.map((s) => { const l = todosAtivos.filter((r) => r.sistema_id === s.id); return filtroSis(s.id, marca(s), s.nome, l, l.length ? quantos(s, l.length) : `Nenhum ${esc(s.cliente_um)} ainda`); }).join('')}</div>`,
     corpo: `${Sistemas.faltam(sisCli)}
-    ${D.restaurantes.length > 5 || canc ? `<div class="ferr"><div class="busca">${svg('busca')}<input class="campo" id="busca" type="search" placeholder="Buscar cliente ou cidade"  aria-label="Buscar cliente" value="${esc(busca)}"></div>${seg([['ativos', 'Ativos', ativos.length], ['vencidos', 'Vencidos', vencidos.length], ...(canc ? [['cancelados', 'Cancelados', canc]] : [])], filtroCli, 'filtro', 'Situação')}</div>` : ''}
-    <div class="${sel ? 'dupla' : ''}"><section class="cartao"><table class="stack"><thead><tr><th>Cliente</th><th>Sistema</th><th class="num">Mensalidade</th><th>${mes}</th></tr></thead><tbody>
-     ${lista.map((r) => `<tr class="clic${r.id === cliSel ? ' sel' : ''}" data-cli="${r.id}" tabindex="0"><td class="t1"><div class="nome"><span class="so-cel">${av(r)}</span><div><b>${esc(r.nome)}</b>${r.suspenso_em ? ` <span class="tag susp">Acesso suspenso</span>` : ''}<small class="so-pc">${esc(r.cidade || r.responsavel)}</small><small class="so-cel">${brl(valorAtual(r))}</small></div></div></td>
-      <td><div class="nome">${av(r)}${esc(sisDe(r).nome)}</div></td><td class="num">${brl(valorAtual(r))}${naPromo(r) ? `<br><span class="tag promo">promoção até ${curtoRef(fimPromo(r)).toLowerCase()}/${fimPromo(r).slice(2, 4)}</span>` : ''}</td><td class="t2">${doMes(r)}</td></tr>`).join('')
+    <div class="${sel ? 'dupla' : ''}"><section class="cartao lista-cli"><div class="ferr">${seg([['ativos', 'Ativos', ativos.length], ['vencidos', 'Vencidos', vencidos.length], ...(canc ? [['cancelados', 'Cancelados', canc]] : [])], filtroCli, 'filtro', 'Situação')}<div class="busca">${svg('busca')}<input class="campo" id="busca" type="search" placeholder="Filtrar por nome ou cidade" aria-label="Filtrar clientes" value="${esc(busca)}"></div></div>
+     <table class="stack"><thead><tr><th>Cliente</th><th>Últimos 6 meses</th><th class="num">Mensalidade</th><th>${MESES[+D.hoje.slice(5, 7) - 1]}</th></tr></thead><tbody>
+     ${lista.map((r) => `<tr class="clic${r.id === cliSel ? ' sel' : ''}" data-cli="${r.id}" tabindex="0"><td class="t1"><div class="nome">${av(r)}<div><b>${esc(r.nome)}</b>${r.suspenso_em ? ` <span class="tag susp">Acesso suspenso</span>` : ''}<small class="so-pc">${esc([sisDe(r).nome, r.cidade].filter(Boolean).join(', '))}</small><small class="so-cel">${brl(valorAtual(r))}</small></div></div></td>
+      <td>${seisMeses(r)}</td><td class="num"><b>${brl(valorAtual(r))}</b>${naPromo(r) ? `<br><small class="suave">promoção até ${curtoRef(fimPromo(r)).toLowerCase()}/${fimPromo(r).slice(2, 4)}</small>` : ''}</td><td class="t2">${doMes(r)}</td></tr>`).join('')
       || `<tr><td colspan="4" class="vazio">${D.restaurantes.length ? 'Nenhum cliente com esse filtro.' : 'Nenhum cliente ainda. Clique em Novo cliente para começar.'}</td></tr>`}
     </tbody></table></section>${sel ? painelCliente(sel) : ''}</div>`,
   };
@@ -262,7 +220,8 @@ T.clientes = () => {
 function painelCliente(r) {
   const s = resumo(r), sis = sisDe(r);
   return `<aside class="cartao painel" aria-label="Resumo de ${esc(r.nome)}"><div class="nome">${av(r)}<div><h2>${esc(r.nome)}</h2><small>Cliente desde ${curtoRef(r.inicio).toLowerCase()}/${r.inicio.slice(0, 4)}</small></div></div>
-   <h3>Cobrança</h3><div class="kv"><span>Mensalidade</span><b class="num">${brl(valorAtual(r))}</b></div><div class="kv"><span>Vence</span><b>Todo dia ${diaR(r)}</b></div><div class="kv"><span>${MESES[+D.hoje.slice(5, 7) - 1]}</span>${doMes(r)}</div>
+   <div class="painel__v"><strong class="num">${brl(valorAtual(r))}</strong><span>por mês, todo dia ${diaR(r)}</span></div>${seisMeses(r)}
+   <div class="kv"><span>${MESES[+D.hoje.slice(5, 7) - 1]}</span>${doMes(r)}</div>
    ${s.devendo ? `<div class="kv"><span>${s.venc.length ? 'Em aberto' : 'A vencer'}</span><b class="num${s.venc.length ? ' neg' : ''}">${brl(s.devendo)}</b></div>` : ''}
    ${Sistemas.blocoPainel(r, sis)}
    <button class="btn cheio" data-ir="r-${r.id}">${svg('doc')}Abrir a ficha completa</button></aside>`;
@@ -298,15 +257,16 @@ T.rest = (r) => {
   return {
     voltar: ['clientes', 'Clientes'], tit: esc(r.nome), sub: `${esc(sis.nome)}, ${esc(sis.cliente_um)}`,
     dir: `<button class="btn pri" data-lancar="${r.id}">${svg('mais')}<span>Lançar<span class="so-pc"> fatura</span></span></button>`,
-    corpo: `<section class="cartao"><div class="perfil">${av(r, true)}<div><div class="selos" style="margin:0">${s.selo}${r.suspenso_em ? pilula('p-vencida', 'cadeado', 'Acesso suspenso') : ''}</div><div class="perfil__meta">${meta.map(([v, i]) => `<span>${svg(i)}${esc(v)}</span>`).join('')}</div></div>
+    palco: `<div class="perfil">${marca(sis, 'g')}<div><div class="selos">${s.selo}${r.suspenso_em ? pilula('p-vencida', 'cadeado', 'Acesso suspenso') : ''}</div><div class="perfil__meta">${meta.map(([v, i]) => `<span>${svg(i)}${esc(v)}</span>`).join('')}</div></div>
       <div class="perfil__acoes">${numeroZap(r) ? `<a class="btn" href="https://wa.me/${numeroZap(r)}" target="_blank" rel="noopener">${svg('conversa')}WhatsApp</a>` : ''}<button class="btn" data-editar="${r.id}">${svg('editar')}Editar</button></div></div>
-     <div class="metricas" style="margin:0;border-top:1px solid var(--linha2)">
+     <div class="metricas">
       ${met('Mensalidade agora', brl(valorAtual(r)), !r.ativo ? 'cancelado, não gera mais faturas' : naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + diaR(r))}
       ${met('Total recebido', brl(s.recebido), s.pagas.length ? plural(s.pagas.length, 'mensalidade paga', 'mensalidades pagas') : 'Nenhuma paga ainda')}
       ${met('Em aberto', brl(s.devendo), (s.venc.length ? plural(s.venc.length, 'vencida', 'vencidas') + (s.abe.length ? ' e ' + s.abe.length + ' a vencer' : '') : s.abe.length ? plural(s.abe.length, 'fatura a vencer', 'faturas a vencer') : 'Nada em aberto') + (s.ana.length ? ', ' + s.ana.length + ' em análise' : ''), s.venc.length ? 'neg' : '')}
-      ${met('Pontualidade', s.pontual == null ? 'Ainda não dá' : s.pontual + '%', s.pontual == null ? 'sem pagamentos para medir' : 'pagas até o vencimento')}</div></section>
-    ${r.ativo ? '' : `<div class="faixa vm mt" style="margin-bottom:0">${svg('cancel')}<div><b>Cancelado em ${br(dia(r.cancelado_em))} por ${esc(r.cancelado_por)}: ${esc(r.cancelado_motivo)}</b>Não gera mais faturas. ${s.venc.length ? `Ainda ${s.venc.length === 1 ? 'tem 1 fatura vencida' : 'tem ' + s.venc.length + ' faturas vencidas'} (${brl(s.devendo)}) para receber.` : 'O que ele já pagou continua guardado aqui.'}</div><button class="btn peq" data-reatrest="${r.id}">Reativar</button></div>`}
-    ${fim ? `<div class="faixa mt" style="margin-bottom:0">${svg('presente')}<div>${naPromo(r) ? 'Em promoção: ' : 'Promoção encerrada: '}${esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio))}.</div></div>` : ''}
+      ${met('Pontualidade', s.pontual == null ? 'Ainda não dá' : s.pontual + '%', s.pontual == null ? 'sem pagamentos para medir' : 'pagas até o vencimento')}</div>`,
+    corpo: `
+    ${r.ativo ? '' : `<div class="faixa vm">${svg('cancel')}<div><b>Cancelado em ${br(dia(r.cancelado_em))} por ${esc(r.cancelado_por)}: ${esc(r.cancelado_motivo)}</b>Não gera mais faturas. ${s.venc.length ? `Ainda ${s.venc.length === 1 ? 'tem 1 fatura vencida' : 'tem ' + s.venc.length + ' faturas vencidas'} (${brl(s.devendo)}) para receber.` : 'O que ele já pagou continua guardado aqui.'}</div><button class="btn peq" data-reatrest="${r.id}">Reativar</button></div>`}
+    ${fim ? `<div class="faixa">${svg('presente')}<div>${naPromo(r) ? 'Em promoção: ' : 'Promoção encerrada: '}${esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio))}.</div></div>` : ''}
     <div class="abas" role="tablist">${[['faturas', 'Faturas', r.faturas.length], ['historico', 'Histórico', ev.length], ['dados', 'Dados e ligação']].map(([k, n, q]) => `<button class="aba ${aba === k ? 'ativo' : ''}" role="tab" aria-selected="${aba === k}" data-aba="${k}">${n}${q != null ? `<span>${q}</span>` : ''}</button>`).join('')}</div>${corpo}`,
   };
 };
@@ -314,6 +274,33 @@ T.rest = (r) => {
 const imagemComp = (f, cls) => f.comprovante_tipo === 'application/pdf'
   ? `<div class="${cls}" style="cursor:default"><a class="btn" href="/api/faturas/${f.id}/comprovante" target="_blank" rel="noopener">${svg('doc')}Abrir o PDF do comprovante</a></div>`
   : `<div class="${cls}" data-zoom="${f.id}" title="Clique para ampliar"><img src="/api/faturas/${f.id}/comprovante" alt="Comprovante enviado por ${esc(f.r.nome)}"></div>`;
+
+/** As três partes da Cobrança: o quadro do mês, os comprovantes e os lembretes */
+function abasCobranca(atual) {
+  const q = esperando();
+  return `<nav class="abas claras" aria-label="Partes da cobrança">${[['cobranca', 'Quadro do mês'], ['comprovantes', 'Comprovantes', q.comprovantes], ['lembretes', 'Lembretes', q.lembretes]].map(([k, n, x]) => `<button class="aba${k === atual ? ' ativo' : ''}" data-ir="${k}" ${k === atual ? 'aria-current="page"' : ''}>${n}${x ? `<span>${x}</span>` : ''}</button>`).join('')}</nav>`;
+}
+T.cobranca = () => {
+  const ref = D.hoje.slice(0, 7), fs = todas(), porVenc = (a, b) => (a.vencimento < b.vencimento ? -1 : 1), soma = (l) => l.reduce((t, f) => t + f.valor, 0);
+  const venc = fs.filter((f) => f.situacao === 'vencida').sort(porVenc), conf = fs.filter((f) => f.situacao === 'em_analise').sort((a, b) => (a.enviado_em < b.enviado_em ? -1 : 1));
+  const abe = fs.filter((f) => f.situacao === 'em_aberto').sort(porVenc), pagas = fs.filter((f) => f.situacao === 'paga' && (f.data_pagamento || '').slice(0, 7) === ref).sort((a, b) => (a.data_pagamento < b.data_pagamento ? 1 : -1));
+  /* na barra do mês só entra o que vence até o fim deste mês */
+  const abeMes = abe.filter((f) => f.vencimento.slice(0, 7) <= ref), partes = [['paga', 'Recebido', soma(pagas)], ['analise', 'Para conferir', soma(conf)], ['aberta', 'A vencer', soma(abeMes)], ['vencida', 'Vencido', soma(venc)]], total = partes.reduce((t, x) => t + x[2], 0);
+  const cartao = (f) => {
+    const d = dias(D.hoje, f.vencimento), n = f.lembretes.length;
+    const linha = { vencida: `Venceu há ${plural(-d, 'dia', 'dias')}${n ? `, ${plural(n, 'lembrete', 'lembretes')}` : ''}`, em_analise: `Mandou em ${br(dia(f.enviado_em || f.criado_em)).slice(0, 5)}`, em_aberto: d === 0 ? 'Vence hoje' : d === 1 ? 'Vence amanhã' : `Vence em ${plural(d, 'dia', 'dias')}`, paga: `Pagou em ${br(f.data_pagamento).slice(0, 5)}` }[f.situacao];
+    return `<article class="ficha clic" data-fat="${f.id}" tabindex="0"><div class="nome">${av(f.r)}<div><b>${esc(f.r.nome)}</b><small>${esc(sisDe(f.r).nome)}, ${curtoRef(f.referencia).toLowerCase()}/${f.referencia.slice(0, 4)}</small></div></div><div class="ficha__v"><strong class="num">${brl(f.valor)}</strong><span>${linha}</span></div>
+      ${f.situacao === 'vencida' ? `<button class="btn peq lil" data-lemb="${f.id}">${svg('conversa')}Lembrar no WhatsApp</button>` : f.situacao === 'em_analise' ? `<button class="btn peq pri" data-conf="${f.id}">${svg('ok', 2.4)}Conferir</button>` : ''}</article>`;
+  };
+  const coluna = (cls, nome, l, vazio) => `<section class="coluna ${cls}${l.length ? '' : ' sem'}"><header><i class="gota ${cls}"></i><h2>${nome}</h2><span>${l.length}</span><b class="num">${brl(soma(l))}</b></header>${l.slice(0, 12).map(cartao).join('') || `<p>${vazio}</p>`}${l.length > 12 ? `<p>e mais ${l.length - 12}</p>` : ''}</section>`;
+  return {
+    tit: 'Cobrança', dir: `<button class="btn pri" data-lancar="0">${svg('mais')}<span>Lançar<span class="so-pc"> fatura</span></span></button>`,
+    palco: `<div class="mesbar"><div class="mesbar__t"><p>Recebido em ${mesDeAno(ref).toLowerCase()}</p><strong data-conta="${partes[0][2]}">${brl(partes[0][2])}</strong><span>de ${brl(total)}</span></div>
+      <div class="mesbar__b" role="img" aria-label="${partes.map(([, n, v]) => `${n} ${brl(v)}`).join(', ')}">${partes.filter((x) => x[2] > 0).map(([c, n, v]) => `<i class="${c}" style="flex-grow:${v / total}" title="${n}: ${brl(v)}"></i>`).join('')}</div>
+      <ul>${partes.filter((x, i) => !i || x[2] > 0).map(([c, n, v]) => `<li><i class="gota ${c}"></i>${n}<b class="num">${brl(v)}</b></li>`).join('')}</ul></div>${abasCobranca('cobranca')}`,
+    corpo: `<div class="quadro">${coluna('vencida', 'Vencidas', venc, 'Ninguém atrasado.')}${coluna('analise', 'Para conferir', conf, 'Nenhum comprovante esperando.')}${coluna('aberta', 'A vencer', abe, 'Nenhuma fatura aberta.')}${coluna('paga', 'Pagas no mês', pagas, 'Ninguém pagou ainda neste mês.')}</div>`,
+  };
+};
 
 T.comprovantes = () => {
   const pend = todas().filter((f) => f.situacao === 'em_analise').sort((a, b) => (a.enviado_em < b.enviado_em ? -1 : 1)), feitos = [];
@@ -340,7 +327,7 @@ T.comprovantes = () => {
        <div class="acoes"><button class="btn pri" data-ok="${f.id}">${svg('ok', 2.4)}Confirmar pagamento</button><button class="btn nao" data-rec="${f.id}">Recusar</button><button class="btn fant" data-fat="${f.id}">Ver a fatura</button></div></div></section></div>`;
   } else topo = `<section class="cartao vazio">${svg('comp')}<h2 style="color:var(--tinta);margin-bottom:6px">Nenhum comprovante esperando</h2>Quando um cliente mandar o comprovante pelo painel dele, ele aparece aqui para vocês conferirem.</section>`;
   return {
-    tit: 'Comprovantes', sub: pend.length ? `${plural(pend.length, 'esperando', 'esperando')} vocês conferirem` : 'O que os clientes mandam pelo painel deles',
+    tit: 'Cobrança', palco: abasCobranca('comprovantes'),
     corpo: `${topo}${feitos.length ? `<section class="cartao lista mt"><div class="secao__cab"><h2>Já conferidos</h2></div><table class="stack"><thead><tr><th>Cliente</th><th>Fatura</th><th>Quando</th><th>Quem conferiu</th><th>Resultado</th></tr></thead><tbody>${feitos.slice(0, 10).map((x) => `<tr class="clic" data-fat="${x.f.id}" tabindex="0"><td class="t1"><div class="nome">${av(x.f.r)}<div><b>${esc(x.f.r.nome)}</b><small class="so-cel">${nomeRef(x.f.referencia)}</small></div></div></td><td>${nomeRef(x.f.referencia)}</td><td>${quando(x.em)}</td><td>${esc(x.por)}</td><td class="t2">${x.selo}${x.motivo ? `<br><small class="suave so-pc">${esc(x.motivo)}</small>` : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}`,
   };
 };
@@ -350,7 +337,7 @@ T.lembretes = () => {
   const hoje = vencs.filter(lembrarHoje), outras = vencs.filter((f) => !lembrarHoje(f)), hist = eventos(todas(), true).filter((e) => e.i === 'conversa').slice(0, 10), rg = D.regras;
   const linha = (f, pri) => { const ult = f.lembretes.at(-1); return `<div class="acao gasto">${av(f.r)}<div class="acao__info"><b>${esc(f.r.nome)}</b><span>${nomeRef(f.referencia)}, ${brl(f.valor)}, venceu há ${plural(dias(f.vencimento, D.hoje), 'dia', 'dias')}<br>${ult ? `Último lembrete em ${br(dia(ult.em)).slice(0, 5)} por ${esc(ult.por)} (${f.lembretes.length} de ${rg.lembrete_max})` : 'Nenhum lembrete ainda'}</span></div><button class="btn peq${pri ? ' pri' : ''}" data-lemb="${f.id}">${svg('conversa')}Lembrar</button><button class="btn peq fant so-pc" data-fat="${f.id}">Ver</button></div>`; };
   return {
-    tit: 'Lembretes', sub: 'Avisar no WhatsApp quem deixou a mensalidade vencer',
+    tit: 'Cobrança', palco: abasCobranca('lembretes'),
     corpo: `<div class="grade g2m"><div class="grade"><section class="cartao secao"><div class="secao__cab"><h2>Lembrar hoje</h2></div>${hoje.map((f) => linha(f, true)).join('') || `<div class="vazio">${svg('ok')}Ninguém para lembrar hoje.</div>`}</section>
      ${outras.length ? `<section class="cartao secao"><div class="secao__cab"><h2>Outras vencidas</h2><span class="fraco">já lembradas há pouco ou no limite</span></div>${outras.map((f) => linha(f)).join('')}</section>` : ''}</div>
     <div class="grade"><section class="cartao secao"><div class="secao__cab"><h2>Como funciona</h2></div>
@@ -627,12 +614,12 @@ async function fazer(botao, fn) {
 function ir(r) { if (location.hash.slice(1) === r) { aplicarRota(); return; } location.hash = r; }
 
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ir],[data-filtro],[data-sisgeral],[data-siscli],[data-cli],[data-irgastos],[data-lancarnovo],[data-menu],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-lancar],[data-editfat],[data-cancfat],[data-pagar],#confPagar,[data-cancrest],[data-reatrest],#confCancRest,#confReat,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
+  const b = e.target.closest('[data-ir],[data-filtro],[data-siscli],[data-irclientes],[data-cli],[data-irgastos],[data-lancarnovo],[data-menu],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-lancar],[data-editfat],[data-cancfat],[data-pagar],#confPagar,[data-cancrest],[data-reatrest],#confCancRest,#confReat,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
   if (!b || !D) return;
   const d = b.dataset;
   if (d.ir) { fechar(); fecharGaveta(); ir(d.ir); return; }
   if (d.filtro) { filtroCli = d.filtro; render(); return; }
-  if (d.sisgeral) { sisGeral = d.sisgeral; render(); return; }
+  if (d.irclientes) { sisCli = d.irclientes; filtroCli = 'ativos'; ir('clientes'); return; }
   if (d.siscli) { sisCli = d.siscli; render(); return; }
   if (d.irgastos) { Gastos.filtrar(d.irgastos); ir('gastos'); return; }
   if (d.cli) { if (telaLarga()) { cliSel = +d.cli; render(); } else ir('r-' + d.cli); return; }
@@ -768,42 +755,53 @@ function mostrarSenhaPix() {
   box.classList.toggle('oculto', !mudou);
 }
 /* Linhas das tabelas também abrem pelo teclado */
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('tr.clic')) e.target.click(); });
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || (e.key === ' ' && e.target.matches?.('g.no'))) && e.target.matches?.('tr.clic, article.clic, g.no')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 
 /* ---------- montagem ---------- */
-const MENU = [ // rota, nome, ícone, título do grupo, nome curto na barra do celular
-  ['geral', 'Visão geral', 'geral', '', 'Geral'],
-  ['clientes', 'Clientes', 'clientes', '', 'Clientes'],
-  ['comprovantes', 'Comprovantes', 'comp', 'Cobrança', 'Conferir'],
-  ['lembretes', 'Lembretes', 'conversa', ''],
-  ['gastos', 'Ganhos e gastos', 'dinheiro', 'Dinheiro', 'Dinheiro'],
-  ['sistemas', 'Sistemas', 'sistemas', 'Ajustes'],
-  ['ajustes', 'Regras da cobrança', 'regras', ''],
+const MENU = [ // rota, nome, ícone
+  ['geral', 'Início', 'geral'], ['clientes', 'Clientes', 'clientes'], ['cobranca', 'Cobrança', 'comp'], ['gastos', 'Dinheiro', 'dinheiro'],
 ];
+const MENU_PE = [['sistemas', 'Sistemas', 'sistemas'], ['ajustes', 'Regras', 'regras']]; // embaixo no menu; no celular, dentro de "Mais opções"
 const LOGO = 'img/neorq-fundo-escuro.svg';
 const esperando = () => ({ comprovantes: todas().filter((f) => f.situacao === 'em_analise').length, lembretes: todas().filter(lembrarHoje).length });
+const parado = window.matchMedia('(prefers-reduced-motion: reduce)');
+let vista = ''; // tela e mês mostrados por último: os movimentos de entrada só acontecem quando muda, nunca na atualização sozinha
+
+/** Os números grandes sobem até o valor */
+function contar() {
+  document.querySelectorAll('[data-conta]').forEach((el) => {
+    const fim = +el.dataset.conta, t0 = performance.now(), dura = 650;
+    const passo = (t) => { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / dura); el.textContent = brl(fim * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(passo); };
+    requestAnimationFrame(passo);
+  });
+}
 
 function render() {
   if (!D) return;
-  const qtd = esperando(), cli = rota.startsWith('r-') ? acharR(rota.slice(2)) : null;
+  const qtd = esperando(), cli = rota.startsWith('r-') ? acharR(rota.slice(2)) : null; qtd.cobranca = qtd.comprovantes + qtd.lembretes;
   if (rota.startsWith('r-') && !cli) rota = 'clientes';
-  const ativo = cli || rota === 'novo' ? 'clientes' : rota, t = cli ? T.rest(cli) : T[rota]();
-  const nav = ([k, n, ic, grupo]) => `${grupo ? `<div class="lado__sec">${grupo}</div>` : ''}<button class="nav ${ativo === k ? 'ativo' : ''}" data-ir="${k}" ${ativo === k ? 'aria-current="page"' : ''}>${svg(ic)}${n}${qtd[k] ? `<span class="qtd">${qtd[k]}</span>` : ''}</button>`;
+  const agora = rota + (['geral', 'gastos'].includes(rota) ? Gastos.mesAberto().ref : ''), entrar = agora !== vista && !parado.matches; vista = agora;
+  const ativo = cli || rota === 'novo' ? 'clientes' : ['comprovantes', 'lembretes'].includes(rota) ? 'cobranca' : rota, t = cli ? T.rest(cli) : T[rota](entrar);
+  const nav = ([k, n, ic]) => `<button class="nav ${ativo === k ? 'ativo' : ''}" data-ir="${k}" ${ativo === k ? 'aria-current="page"' : ''}>${svg(ic)}${n}${qtd[k] ? `<span class="qtd">${qtd[k]}</span>` : ''}</button>`;
+  const aba = ([k, n, ic]) => `<button data-ir="${k}" class="${ativo === k ? 'ativo' : ''}" ${ativo === k ? 'aria-current="page"' : ''}>${svg(ic)}${n}${qtd[k] ? `<i>${qtd[k]}</i>` : ''}</button>`;
   /* o que está sendo digitado na busca não pode perder o lugar quando a tela se refaz */
   const foco = document.activeElement?.id === 'busca' ? $('#busca').selectionStart : null;
-  $('#raiz').innerHTML = `<div class="app t-${rota.startsWith('r-') ? 'ficha' : rota}"><nav class="lado" aria-label="Menu"><a class="lado__logo" href="#geral"><img src="${LOGO}" alt="neorq"><b>Controle</b></a>${MENU.map(nav).join('')}
-    <div class="lado__eu"><span>${esc(D.eu[0])}</span><div><b>${esc(D.eu)}</b><button id="sair">Sair</button></div></div></nav>
-   <main><header class="topo"><img class="topo__logo" src="${LOGO}" alt="neorq"><div class="topo__tit">${t.voltar ? `<button class="topo__voltar" data-ir="${t.voltar[0]}">${svg('volta')}${t.voltar[1]}</button>` : ''}<h1>${t.tit}</h1>${t.sub ? (t.sub.startsWith('<') ? t.sub : `<p>${t.sub}</p>`) : ''}</div>
-     <div class="topo__dir">${t.dir || ''}<span class="so-cel"><button class="topo__menu" data-menu aria-label="Mais opções">${svg('menu')}${qtd.lembretes ? `<i>${qtd.lembretes}</i>` : ''}</button></span></div></header>${t.corpo}</main>
-   <nav class="barra-cel" aria-label="Menu">${MENU.filter((m) => m[4]).map(([k, , ic, , curto]) => `<button data-ir="${k}" class="${ativo === k ? 'ativo' : ''}" ${ativo === k ? 'aria-current="page"' : ''}>${svg(ic)}${curto}${k === 'comprovantes' && qtd[k] ? `<i>${qtd[k]}</i>` : ''}</button>`).join('')}</nav></div>`;
+  $('#raiz').innerHTML = `<div class="app t-${rota.startsWith('r-') ? 'ficha' : rota}${entrar ? ' entra' : ''}"><nav class="lado" aria-label="Menu"><a class="lado__logo" href="#geral"><img src="${LOGO}" alt="neorq"><b>Controle</b></a>${MENU.map(nav).join('')}
+    <div class="lado__pe">${MENU_PE.map(nav).join('')}<div class="lado__eu"><span>${esc(D.eu[0])}</span><div><b>${esc(D.eu)}</b><button id="sair">Sair</button></div></div></div></nav>
+   <main><div class="palco"><header class="topo"><div class="topo__tit">${t.voltar ? `<button class="topo__voltar" data-ir="${t.voltar[0]}">${svg('volta')}${t.voltar[1]}</button>` : ''}<h1>${t.tit}</h1>${t.sub ? `<p>${t.sub}</p>` : ''}</div>
+     <div class="topo__dir"><button class="btn-busca" data-buscar aria-label="Buscar">${svg('busca')}<span>Buscar cliente, tela ou ação</span><kbd>Ctrl K</kbd></button>${t.dir || ''}<button class="topo__menu so-cel" data-menu aria-label="Mais opções">${svg('menu')}</button></div></header>${t.palco || ''}</div>
+    <div class="folha">${t.corpo}</div></main>
+   <nav class="barra-cel" aria-label="Menu">${MENU.slice(0, 2).map(aba).join('')}<button class="barra-cel__mais" data-lancarnovo aria-label="Lançar">${svg('mais', 2.4)}</button>${MENU.slice(2).map(aba).join('')}</nav></div>`;
   if (foco != null) { const b = $('#busca'); if (b) { b.focus(); b.setSelectionRange(foco, foco); } }
+  /* no celular as abas rolam de lado: a aberta fica à vista */
+  document.querySelectorAll('.abas').forEach((x) => { const a = x.querySelector('.ativo'); if (a) x.scrollLeft = a.offsetLeft - x.offsetLeft - 40; });
+  if (entrar) contar();
   if (rota === 'novo') Sistemas.aoAbrirNovo();
   marcarAba();
 }
 /* No celular, o que não cabe na barra de baixo */
 function menuCelular() {
-  const qtd = esperando();
-  abrir(`${cab(esc(D.eu))}<div class="menu-cel">${MENU.filter((m) => !m[4]).map(([k, n, ic]) => `<button data-ir="${k}">${svg(ic)}${n}${qtd[k] ? `<span class="qtd">${qtd[k]}</span>` : ''}</button>`).join('')}<button id="sair">${svg('sair')}Sair</button></div>`);
+  abrir(`${cab(esc(D.eu))}<div class="menu-cel">${MENU_PE.map(([k, n, ic]) => `<button data-ir="${k}">${svg(ic)}${n}</button>`).join('')}<button id="sair">${svg('sair')}Sair</button></div>`);
 }
 const rotaOk = (h) => (Object.hasOwn(T, h) && h !== 'rest') || /^r-\d+$/.test(h);
 function aplicarRota() {
@@ -816,7 +814,7 @@ function aplicarRota() {
 
 function telaEntrar() {
   fechar(); fecharGaveta();
-  $('#raiz').innerHTML = `<div class="entrar"><form id="fEntrar"><img src="${LOGO}" alt="neorq"><div class="entrar__sub">Controle</div>
+  $('#raiz').innerHTML = `<div class="entrar"><div class="entrar__marca" aria-hidden="true"><svg viewBox="806 34 209 260"><g fill="none" stroke="#fff"><ellipse stroke-width="51" cx="909" cy="131" rx="77" ry="71.5"/><path stroke-width="54" d="M988 42V236"/></g><rect x="961" y="208" width="54" height="86" rx="27" fill="#201D28"/></svg></div><form id="fEntrar"><img src="${LOGO}" alt="neorq"><div class="entrar__sub">Controle</div>
    <label for="eNome">Nome</label><input class="campo" id="eNome" autocomplete="username" autocapitalize="words" required>
    <label for="eSenha">Senha</label><div class="olho"><input class="campo" type="password" id="eSenha" autocomplete="current-password" required><button type="button" id="verSenha" aria-label="Mostrar a senha" aria-pressed="false">${svg('olho')}</button></div>
    <div class="erro" id="eErro" role="alert"></div><button class="btn pri">Entrar</button>
@@ -851,17 +849,21 @@ async function atualizarSozinho() {
     D = novo; render(); window.scrollTo(0, y);
     reabrirGaveta();
     const chegou = todas().filter((f) => f.situacao === 'em_analise' && !antes.has(f.id));
-    if (chegou.length === 1) toast(`Chegou o comprovante de ${chegou[0].r.nome} (${nomeRef(chegou[0].referencia)}). Está em Comprovantes.`, 8000);
-    else if (chegou.length > 1) toast(`Chegaram ${chegou.length} comprovantes novos. Estão em Comprovantes.`, 8000);
+    if (chegou.length === 1) toast(`Chegou o comprovante de ${chegou[0].r.nome} (${nomeRef(chegou[0].referencia)}). Está em Cobrança.`, 8000);
+    else if (chegou.length > 1) toast(`Chegaram ${chegou.length} comprovantes novos. Estão em Cobrança.`, 8000);
   } catch { /* sem internet ou fora do ar: tenta de novo na próxima */ } finally { atualizando = false; marcarAba(); }
 }
 setInterval(atualizarSozinho, 20000);
+/* o desenho do Início muda de formato entre computador e celular */
+window.matchMedia('(max-width: 860px)').addEventListener('change', () => { if (['geral', 'gastos'].includes(rota)) render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); });
 
 /* Ganhos e gastos (gastos.js) e Novo cliente, Sistemas e ligação (sistemas.js) */
-const ferramentas = { $, esc, brl, br, dia, svg, marca, seg, pilula, nomeRef, mesDeAno, curtoRef, proxRef, antRef, vencDe, dinheiro, num, plural, quantos, maiuscula, nomeS, acharS, acharR, sisDe, textoPromo, mensagem, api, carregar, fazer, toast, ir, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo, mostrarChave, lancarFatura: () => formFatura(rota.startsWith('r-') ? +rota.slice(2) : 0), dados: () => D, rota: () => rota };
-const Gastos = window.telaGastos(ferramentas), Sistemas = window.telaSistemas(ferramentas);
-T.gastos = Gastos.tela; T.novo = Sistemas.novo; T.sistemas = Sistemas.tela;
+const ferramentas = { $, esc, brl, br, dia, svg, marca, av, seg, pilula, nomeRef, mesDeAno, curtoRef, proxRef, antRef, vencDe, dinheiro, num, plural, quantos, maiuscula, nomeS, acharS, acharR, sisDe, textoPromo, mensagem, api, carregar, fazer, toast, ir, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo, mostrarChave, lancarFatura: () => formFatura(rota.startsWith('r-') ? +rota.slice(2) : 0), dados: () => D, rota: () => rota,
+  /* para o Início */ dias, todas, atividade: (n) => linhaTempo(eventos(todasMesmo(), true).filter((e) => !e.auto).slice(0, n), 'Nada aconteceu ainda.'), faltasAnotar: () => Gastos.faltas().length, mesAberto: () => Gastos.mesAberto(), faixaMeses: (r) => Inicio.meses(r) };
+const Gastos = window.telaGastos(ferramentas), Sistemas = window.telaSistemas(ferramentas), Inicio = window.telaInicio(ferramentas);
+window.buscaRapida(ferramentas);
+T.geral = Inicio.tela; T.gastos = Gastos.tela; T.novo = Sistemas.novo; T.sistemas = Sistemas.tela;
 
 window.addEventListener('hashchange', () => { if (D) { fechar(); fecharGaveta(); aplicarRota(); } });
 { const h = location.hash.slice(1); if (rotaOk(h)) rota = h; }
