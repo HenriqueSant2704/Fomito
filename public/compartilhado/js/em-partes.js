@@ -77,8 +77,9 @@
     return v > 0 ? `Adicionar ${moeda(v)} e continuar` : "Adicionar esta parte";
   }
 
-  /** A lista das partes já adicionadas e o "Falta receber" (titulo e sair: os textos do topo; sair vazio tira o link) */
-  function html(st, { titulo = "Receber em partes", sair = "Voltar para uma forma só" } = {}) {
+  /** A lista das partes já adicionadas e o "Falta receber" (titulo e sair: os textos do topo; sair vazio tira o link;
+      rotuloFalta: "Falta informar" ao corrigir um pagamento que já foi recebido) */
+  function html(st, { titulo = "Receber em partes", sair = "Voltar para uma forma só", rotuloFalta = "Falta receber" } = {}) {
     const linhas = st.partes.map((x, i) => `
       <div class="partes-pag__linha">
         <span class="pilha gap-0 min-0"><span><b>${esc(nomeForma(x.forma))}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${esc(x.caixaNome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)}${x.troco ? ` · troco ${moeda(x.troco)}` : ""}</span>` : ""}</span>
@@ -90,7 +91,7 @@
         ${linhas}
         ${coberto(st)
           ? `<div class="partes-pag__falta partes-pag__falta--ok"><span>Valor coberto</span><strong class="num">${moeda(st.alvo)}</strong></div>`
-          : `<div class="partes-pag__falta"><span>Falta receber</span><strong class="num">${moeda(falta(st))}</strong></div>`}
+          : `<div class="partes-pag__falta"><span>${esc(rotuloFalta)}</span><strong class="num">${moeda(falta(st))}</strong></div>`}
       </div>`;
   }
   /** Campo "Valor nesta forma" (Pix, cartão...): vazio = o que falta */
