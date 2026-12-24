@@ -1,14 +1,15 @@
-/* Tela "Gastos e sobra" (23/12): o que custa manter o Fomito, quanto sobra no mês e a parte de cada um.
+/* Tela "Ganhos e gastos": tudo que entra e sai da neorq, de todos os sistemas, quanto sobra no mês e a parte de cada um.
    As contas vêm prontas do servidor (D.dinheiro, feitas em src/gastos.js); aqui só mostra e grava.
    O app.js chama telaGastos(...) e passa as ferramentas dele (janelas, painel lateral, avisos...). */
 window.telaGastos = (C) => {
-  const { $, esc, brl, br, svg, nomeRef, curtoRef, proxRef, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
+  const { $, esc, brl, br, svg, seg, nomeRef, mesDeAno, curtoRef, proxRef, nomeS, acharR, dinheiro, plural, api, carregar, fazer, toast, abrir, fechar, cab, gaveta, fecharGaveta, render, lerArquivo } = C;
   const M = () => C.dados().dinheiro, hoje = () => C.dados().hoje, refHoje = () => hoje().slice(0, 7);
   let mes = null; // mês aberto na tela (null = o de agora)
+  let tipo = 'tudo', sis = 'todos'; // filtros da lista; sis: 'todos', 'geral' (da neorq) ou o número do sistema
 
   const REPETE = { mes: ['Todo mês', 'por mês', 1], ano: ['Todo ano', 'por ano', 12], semestre: ['A cada 6 meses', 'a cada 6 meses', 6], trimestre: ['A cada 3 meses', 'a cada 3 meses', 3], uma_vez: ['Uma vez só', 'uma vez só', 1] };
-  const ICONE = { 'Domínio': 'globo', 'Servidor': 'servidor', 'Banco de dados': 'banco', 'Programas e serviços': 'doc', 'Divulgação': 'sino', 'Equipamento': 'monitor', 'Impostos e taxas': 'carteira', 'Outros': 'alvo' };
-  const SOCIOS = ['Miguel', 'Lucas'], COR = { Miguel: '#7A62B8', Lucas: '#C26800' };
+  const ICONE = { 'Domínio': 'globo', 'Servidor': 'servidor', 'Banco de dados': 'banco', 'Programas e serviços': 'doc', 'Divulgação': 'divulgar', 'Equipamento': 'monitor', 'Impostos e taxas': 'carteira', 'Outros': 'alvo' };
+  const SOCIOS = ['Miguel', 'Lucas'];
   const quem = (q) => (q === 'equipe' ? 'conta da equipe' : q);
   const acharG = (id) => M().gastos.find((g) => g.id === +id);
   const acharP = (id) => { for (const g of M().gastos) { const p = g.pagamentos.find((x) => x.id === +id); if (p) return { g, p }; } return null; };
@@ -28,85 +29,85 @@ window.telaGastos = (C) => {
   const neg = (v) => (v < 0 ? ' neg' : '');
 
   /* ---------- a tela ---------- */
+  const TIPOS = { ganho: ['Ganho', 'subiu'], gasto: ['Gasto', 'desceu'], investimento: ['Investimento', 'broto'] };
+  const selTipo = (t) => `<span class="tp ${t}">${svg(TIPOS[t][1], 2.2)}${TIPOS[t][0]}</span>`;
+  const mesAberto = () => M().meses.find((m) => m.ref === mes) || M().meses.at(-1);
+  const doSistema = (id) => sis === 'todos' || (sis === 'geral' ? id == null : id === +sis);
+  const nomeSis = () => (sis === 'geral' ? 'neorq (geral)' : nomeS(+sis));
+  const descricao = (l) => (l.fatura_id ? `Mensalidade, ${l.descricao}` : l.descricao);
+  const lista = (m) => m.lancamentos.filter((l) => (tipo === 'tudo' || l.tipo === tipo) && doSistema(l.sistema_id));
+  /** Gastos que variam sem valor anotado em meses que já fecharam */
+  const faltas = () => M().meses.flatMap((x) => x.falta.map((id) => ({ ref: x.ref, g: acharG(id) }))).reverse();
+
   function tela() {
-    const d = M(), i = Math.max(d.meses.findIndex((m) => m.ref === mes), -1), m = i < 0 ? d.meses.at(-1) : d.meses[i];
-    const k = d.meses.indexOf(m), agora = m.ref === refHoje(), pv = m.previsao;
-    const doMes = Object.fromEntries(m.itens.map((x) => [x.gasto_id, x.valor]));
-    const certos = d.gastos.filter((g) => g.tipo === 'certo'), variam = d.gastos.filter((g) => g.tipo === 'varia');
-    const faltas = d.meses.flatMap((x) => x.falta.map((id) => ({ ref: x.ref, g: acharG(id) }))).reverse();
+    const d = M(), m = mesAberto(), k = d.meses.indexOf(m), agora = m.ref === refHoje(), pv = m.previsao, ls = lista(m), fs = faltas();
+    const s = sis === 'todos' ? { entrou: m.entrou, manter: m.manter, investido: m.investido, resultado: m.sobra } : m.sistemas.find((x) => (x.sistema_id ?? 'geral') === (sis === 'geral' ? 'geral' : +sis)) || { entrou: 0, manter: 0, investido: 0, resultado: 0 };
+    const nav = `<div class="mes-nav"><button data-gmes="${k > 0 ? d.meses[k - 1].ref : ''}" ${k > 0 ? '' : 'disabled'} aria-label="Mês anterior">${svg('volta')}</button><b>${mesDeAno(m.ref)}</b><button data-gmes="${agora ? '' : d.meses[k + 1].ref}" ${agora ? 'disabled' : ''} aria-label="Próximo mês">${svg('seta')}</button></div>`;
 
-    const pessoa = (p) => `<div class="socio"><div class="socio__top"><div class="av" style="background:${COR[p.nome]}">${p.nome[0]}</div><div><b>${p.nome}</b><small>${pc(p.pc)} da sobra</small></div></div>
-      <div class="socio__v num${neg(p.lucro)}">${brl(p.lucro)}</div>
-      ${p.bolso ? `<div class="socio__s">+ ${brl(p.bolso)} dos gastos por conta dele<br><b>${p.recebe < 0 ? 'Precisa pôr ' + brl(-p.recebe) : 'Recebe ' + brl(p.recebe)}</b></div>` : `<div class="socio__s">${p.recebe < 0 ? `<b>Precisa pôr ${brl(-p.recebe)}</b>` : 'Nenhum gasto por conta dele'}</div>`}</div>`;
+    const aviso = fs.length ? `<div class="faixa mel">${svg('alerta')}<div><b>Falta anotar ${fs.length === 1 ? 'um valor' : fs.length + ' valores'}</b>Sem isso, a sobra do mês aparece maior do que é.</div>
+      <div class="faixa__b">${fs.slice(0, 4).map((f) => `<button class="btn peq" data-ganotar="${f.g.id}" data-ref="${f.ref}">${esc(f.g.nome)}, ${curtoRef(f.ref).toLowerCase()}/${f.ref.slice(2, 4)}</button>`).join('')}${fs.length > 4 ? `<span>e mais ${fs.length - 4}</span>` : ''}</div></div>` : '';
 
-    const faixa = `<div class="mes-faixa sobra-faixa"><div>
-      <div class="mes-nav"><button data-gmes="${k > 0 ? d.meses[k - 1].ref : ''}" ${k > 0 ? '' : 'disabled'} aria-label="Mês anterior">${svg('volta', 2.2)}</button><b>${nomeRef(m.ref)}</b><button data-gmes="${agora ? '' : d.meses[k + 1].ref}" ${agora ? 'disabled' : ''} aria-label="Próximo mês">${svg('seta', 2.2)}</button></div>
-      <div class="mes-faixa__rot">${agora ? 'Sobrou até agora' : 'Sobrou no mês'}</div>
-      <div class="mes-faixa__valor num${neg(m.sobra)}">${brl(m.sobra)}</div>
-      <div class="mes-faixa__de">Entrou <b>${brl(m.entrou)}</b> e os gastos foram <b>${brl(m.gasto)}</b></div>
-      ${agora && (pv.receber || pv.gastos) ? `<div class="previsto">${svg('relogio')}<span>Até o fim do mês deve sobrar <b>${brl(pv.sobra)}</b>: ${pv.receber ? `falta receber ${brl(pv.receber)}` : 'não falta receber nada'}${pv.gastos ? ` e ainda vêm uns ${brl(pv.gastos)} de gastos` : ''}. Miguel <b>${brl(pv.partes[0].lucro)}</b>, Lucas <b>${brl(pv.partes[1].lucro)}</b>.</span></div>` : ''}
-     </div>
-     <div class="socios">${m.partes.map(pessoa).join('')}<button class="btn peq claro" id="gDividir">${svg('regras')}Mudar a divisão</button></div></div>`;
+    const conta = `<section class="cartao"><div class="eq"><div><span>Ganhos</span><b>${brl(s.entrou)}</b></div><i>−</i><div><span>Gastos</span><b>${brl(s.manter)}</b></div><i>−</i><div><span>Investimentos</span><b>${brl(s.investido)}</b></div><i>=</i><div class="fim"><span>${sis === 'todos' ? 'Sobrou' : 'Resultado'}</span><b class="${s.resultado < 0 ? 'neg' : ''}">${brl(s.resultado)}</b></div></div>
+      ${agora && sis === 'todos' && (pv.receber || pv.gastos) ? `<p class="eq__pe">Até o fim do mês deve sobrar <b>${brl(pv.sobra)}</b>: ${pv.receber ? `ainda vai entrar ${brl(pv.receber)}` : 'não falta entrar nada'}${pv.gastos ? ` e ainda vêm uns ${brl(pv.gastos)} de gastos` : ''}.</p>` : ''}</section>`;
 
-    const aviso = faltas.length ? `<div class="falta">${svg('alerta')}<div><b>Falta anotar ${faltas.length === 1 ? 'um valor' : faltas.length + ' valores'}</b><span>Sem isso, a sobra do mês aparece maior do que é.</span></div>
-      <div class="falta__b">${faltas.slice(0, 4).map((f) => `<button class="btn peq" data-ganotar="${f.g.id}" data-ref="${f.ref}">${esc(f.g.nome)} de ${curtoRef(f.ref).toLowerCase()}/${f.ref.slice(2, 4)}</button>`).join('')}${faltas.length > 4 ? `<span class="fraco">e mais ${faltas.length - 4}</span>` : ''}</div></div>` : '';
-
-    const metrica = (ic, cor, tit, v, s) => `<div class="cartao metrica"><div class="metrica__top"><span class="ico ${cor}">${svg(ic)}</span>${tit}</div><div class="metrica__v num">${brl(v)}</div><div class="metrica__s">${s}</div></div>`;
-    const metricas = `<div class="metricas">
-      ${metrica('receber', 'verde', 'Entrou no mês', m.entrou, m.entradas.length ? plural(m.entradas.length, 'mensalidade paga', 'mensalidades pagas') : 'Nenhuma mensalidade caiu')}
-      ${metrica('cal', 'roxo', 'Gastos com valor certo', m.certo, d.repartir ? 'O anual conta um pedaço por mês' : 'O anual conta inteiro no mês pago')}
-      ${metrica('pulso', 'laranja', 'Gastos que variam', m.varia, 'Soma do que vocês anotaram')}
-      ${metrica('carteira', 'azul', 'Pago de verdade no mês', m.saiu, d.a_pagar ? `Falta pagar ${brl(d.a_pagar)}` : 'O dinheiro que saiu, sem repartir')}</div>`;
+    const linha = (l) => `<tr class="clic" tabindex="0" ${l.fatura_id ? `data-fat="${l.fatura_id}"` : l.ganho_id ? `data-gganho="${l.ganho_id}"` : `data-gver="${l.gasto_id}"`}><td class="num suave" style="text-align:left">${br(l.data).slice(0, 5)}</td>
+      <td class="t1"><b>${esc(descricao(l))}</b>${l.tipo !== 'ganho' && !l.pago ? ' <span class="tag manual">a pagar</span>' : ''}${l.parte ? ` <span class="tag">parte de ${l.parte} meses</span>` : ''}<small class="so-cel">${br(l.data).slice(0, 5)}, ${TIPOS[l.tipo][0].toLowerCase()}, ${esc(nomeS(l.sistema_id))}</small></td>
+      <td>${selTipo(l.tipo)}</td><td>${esc(nomeS(l.sistema_id))}</td><td class="suave">${l.quem ? esc(l.quem === 'equipe' ? 'Conta da equipe' : l.quem) : ''}</td><td class="num t2"><b>${brl(l.tipo === 'ganho' ? l.valor : -l.valor)}</b></td></tr>`;
+    const tabela = `<div class="ferr mt">${seg([['tudo', 'Tudo'], ['ganho', 'Ganhos'], ['gasto', 'Gastos'], ['investimento', 'Investimentos']], tipo, 'gtipo', 'Tipo')}${seg([['todos', 'Todos os sistemas'], ...C.dados().sistemas.map((x) => [x.id, x.nome]), ['geral', 'neorq']], sis, 'gsis', 'Sistema')}</div>
+      <section class="cartao"><table class="stack"><thead><tr><th>Dia</th><th>Descrição</th><th>Tipo</th><th>Sistema</th><th>Quem pagou</th><th class="num">Valor</th></tr></thead><tbody>${ls.map(linha).join('') || `<tr><td colspan="6" class="vazio">${m.lancamentos.length ? 'Nada com esse filtro neste mês.' : 'Nada entrou nem saiu neste mês.'}</td></tr>`}</tbody></table></section>`;
 
     const abertas = d.gastos.flatMap((g) => g.pagamentos.filter(devendo).map((p) => ({ g, p }))).sort((a, b) => (a.p.data < b.p.data ? -1 : 1));
-    const aPagar = abertas.length ? `<div class="cartao secao"><div class="secao__cab"><div><h2>A pagar</h2><span class="fraco" style="margin:0">Já cobraram e falta pagar, como o que está no cartão.</span></div><div class="dir"><b class="num">${brl(d.a_pagar)}</b></div></div>
-      ${abertas.map(({ g, p }) => `<div class="acao clic gasto" data-gver="${g.id}"><span class="ico laranja">${svg(ICONE[g.categoria] || 'alvo')}</span>
-        <div class="acao__info"><b>${esc(g.nome)}</b><span>Cobrado em ${br(p.data)} · ${esc(quem(p.pago_por))}</span></div>
-        <div class="gasto__v"><b class="num">${brl(p.valor)}</b></div>
-        <button class="btn peq pri" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button></div>`).join('')}</div>` : '';
+    const aPagar = abertas.length ? `<section class="cartao secao"><div class="secao__cab"><h2>A pagar</h2><span class="fraco">já cobraram e falta pagar, como o que está no cartão</span><div class="dir"><b class="num">${brl(d.a_pagar)}</b></div></div>
+      ${abertas.map(({ g, p }) => `<div class="acao clic gasto" data-gver="${g.id}"><span class="ico ${g.investimento ? 'cheio' : 'roxo'}">${svg(ICONE[g.categoria] || 'alvo')}</span>
+        <div class="acao__info"><b>${esc(g.nome)}</b><span>Cobrado em ${br(p.data).slice(0, 5)}, ${esc(quem(p.pago_por))}</span></div><b class="num">${brl(p.valor)}</b>
+        <button class="btn peq" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button></div>`).join('')}</section>` : '';
 
+    const parte = (p) => `<div class="parte"><div class="g"><span>${p.nome} <small class="suave">${pc(p.pc)}</small></span><b class="num${neg(p.lucro)}">${brl(p.lucro)}</b></div>${p.bolso ? `<div class="s"><span>Pagou do bolso, recebe de volta</span><span class="num">${brl(p.bolso)}</span></div>` : ''}${p.bolso || p.recebe < 0 ? `<div class="s"><span>${p.recebe < 0 ? 'Precisa pôr' : 'Recebe ao todo'}</span><b class="num">${brl(Math.abs(p.recebe))}</b></div>` : ''}</div>`;
+    const partes = `<section class="cartao secao"><div class="secao__cab"><h2>Parte de cada sócio</h2><div class="dir"><button class="btn peq" id="gDividir">Mudar a divisão</button></div></div>${m.partes.map(parte).join('')}
+      <p class="fraco" style="margin-top:6px">Sobre o que sobrou na empresa toda em ${mesDeAno(m.ref).toLowerCase()}.</p></section>`;
+
+    const doMes = Object.fromEntries(m.itens.map((x) => [x.gasto_id, x.valor]));
     const linhaG = (g) => {
-      const pagos = g.pagamentos.length, enc = !!g.encerrado_em;
-      let sub;
-      if (enc) sub = `Encerrado em ${br(g.encerrado_em)}`;
-      else if (g.tipo === 'certo') sub = `${brl(g.valor)} ${REPETE[g.repete][1]}${g.proximo ? ' · próximo em ' + br(g.proximo) : g.repete === 'uma_vez' && pagos ? ' · cobrado em ' + br(g.pagamentos[0].data) : ''}`;
-      else sub = pagos ? `Último: ${brl(g.pagamentos[0].valor)} em ${br(g.pagamentos[0].data)}` : 'Nenhum valor anotado ainda';
-      return `<div class="acao clic gasto${enc ? ' enc' : ''}" data-gver="${g.id}"><span class="ico ${g.tipo === 'certo' ? 'roxo' : 'laranja'}">${svg(ICONE[g.categoria] || 'alvo')}</span>
-        <div class="acao__info"><b>${esc(g.nome)}</b><span>${sub} · ${esc(quem(g.pago_por))}</span></div>
-        <div class="gasto__v"><b class="num">${brl(doMes[g.id] || 0)}</b><small>em ${curtoRef(m.ref).toLowerCase()}</small></div>
-        ${g.tipo === 'varia' && !enc ? `<button class="btn peq pri" data-ganotar="${g.id}">Anotar valor</button>` : ''}</div>`;
+      const n = g.pagamentos.length, enc = !!g.encerrado_em;
+      const sub = enc ? `Encerrado em ${br(g.encerrado_em)}` : g.tipo === 'certo' ? `${brl(g.valor)} ${REPETE[g.repete][1]}${g.proximo ? ', próximo em ' + br(g.proximo) : ''}` : n ? `Último: ${brl(g.pagamentos[0].valor)} em ${br(g.pagamentos[0].data).slice(0, 5)}` : 'Nenhum valor anotado ainda';
+      return `<div class="acao clic gasto${enc ? ' enc' : ''}" data-gver="${g.id}"><span class="ico ${g.investimento ? 'cheio' : 'roxo'}">${svg(ICONE[g.categoria] || 'alvo')}</span><div class="acao__info"><b>${esc(g.nome)}</b><span>${sub}<br>${esc(nomeS(g.sistema_id))}, ${esc(quem(g.pago_por))}</span></div>
+        <div class="gasto__v"><b class="num">${brl(doMes[g.id] || 0)}</b><small>em ${curtoRef(m.ref).toLowerCase()}</small></div>${g.tipo === 'varia' && !enc ? `<button class="btn peq" data-ganotar="${g.id}">Anotar valor</button>` : ''}</div>`;
     };
-    /* encerrado que não pesa no mês aberto vai para o fim da lista */
-    const ordem = (l) => [...l].sort((a, b) => (!!a.encerrado_em - !!b.encerrado_em) || (doMes[b.id] || 0) - (doMes[a.id] || 0));
-    const bloco = (tit, sub, lista, vazio, tipo) => `<div class="cartao secao"><div class="secao__cab"><div><h2>${tit}</h2><span class="fraco" style="margin:0">${sub}</span></div><div class="dir"><button class="btn peq" data-gnovo="${tipo}">${svg('mais', 2.2)}Adicionar</button></div></div>
-      ${lista.length ? ordem(lista).map(linhaG).join('') : `<p class="fraco" style="margin:0">${vazio}</p>`}</div>`;
-
-    const nomeG = (id) => esc(acharG(id).nome);
-    const conta = `<div class="cartao secao"><div class="secao__cab"><h2>A conta de ${nomeRef(m.ref)}</h2></div><div class="conta">
-      <div class="conta__t"><span>Entrou</span><b class="num">${brl(m.entrou)}</b></div>
-      ${m.entradas.map((e) => `<div class="conta__l"><span>${esc(e.nome)} <small>mensalidade de ${nomeRef(e.referencia).toLowerCase()}</small></span><span class="num">${brl(e.valor)}</span></div>`).join('')}
-      <div class="conta__t"><span>Gastos</span><b class="num">− ${brl(m.gasto)}</b></div>
-      ${m.itens.map((x) => `<div class="conta__l"><span>${nomeG(x.gasto_id)}</span><span class="num">− ${brl(x.valor)}</span></div>`).join('') || '<div class="conta__l"><span>Nenhum gasto neste mês</span></div>'}
-      <div class="conta__f"><span>Sobrou</span><b class="num${neg(m.sobra)}">${brl(m.sobra)}</b></div>
-      ${m.partes.map((p) => `<div class="conta__l"><span>${p.nome} <small>${pc(p.pc)}</small></span><b class="num${neg(p.lucro)}">${brl(p.lucro)}</b></div>`).join('')}</div></div>`;
+    /* os que se repetem ou variam ficam aqui; a compra de uma vez só já aparece no mês dela. Encerrado vai para o fim */
+    const fixos = d.gastos.filter((g) => (g.repete !== 'uma_vez' || g.proximo) && doSistema(g.sistema_id)).sort((a, b) => (!!a.encerrado_em - !!b.encerrado_em) || (doMes[b.id] || 0) - (doMes[a.id] || 0));
+    const cadastrados = `<section class="cartao secao"><div class="secao__cab"><h2>Gastos que voltam todo mês ou todo ano</h2></div>${fixos.map(linhaG).join('') || '<p class="suave">Nenhum ainda. Exemplo: o domínio, R$ 40 por ano, ou o servidor, que muda todo mês.</p>'}</section>`;
 
     const cel = (v) => `<td class="num${neg(v)}">${brl(v)}</td>`;
-    const tabela = `<div class="cartao" style="margin-top:18px;overflow:hidden"><div class="secao" style="padding-bottom:4px"><div class="secao__cab" style="margin:0"><h2>Mês a mês</h2><span class="fraco">clique num mês para abrir</span></div></div>
-      <table class="stack"><thead><tr><th>Mês</th><th class="num">Entrou</th><th class="num">Gastos</th><th class="num">Sobrou</th><th class="num">Parte do Miguel</th><th class="num">Parte do Lucas</th></tr></thead><tbody>
-      ${[...d.meses].reverse().map((x) => `<tr class="clic${x === m ? ' escolhido' : ''}" data-gmes="${x.ref}"><td><b>${nomeRef(x.ref)}</b>${x.ref === refHoje() ? ' <span class="tag">até agora</span>' : ''}${x.falta.length ? ' <span class="tag manual">falta anotar</span>' : ''}</td>${cel(x.entrou)}${cel(x.gasto)}<td class="num${neg(x.sobra)}"><b>${brl(x.sobra)}</b></td>${x.partes.map((p) => cel(p.lucro)).join('')}</tr>`).join('')}
-      <tr class="total"><td><b>Total desde o começo</b></td>${cel(d.total.entrou)}${cel(d.total.gasto)}${cel(d.total.sobra)}${d.total.partes.map((p) => cel(p.lucro)).join('')}</tr></tbody></table></div>`;
+    const meses = `<section class="cartao lista mt"><div class="secao__cab"><h2>Mês a mês</h2><span class="fraco">a empresa toda</span></div>
+      <table class="stack"><thead><tr><th>Mês</th><th class="num">Ganhos</th><th class="num">Gastos</th><th class="num">Investimentos</th><th class="num">Miguel</th><th class="num">Lucas</th><th class="num">Sobrou</th></tr></thead><tbody>
+      ${[...d.meses].reverse().map((x) => `<tr class="clic${x === m ? ' sel' : ''}" data-gmes="${x.ref}" tabindex="0"><td class="t1"><b>${nomeRef(x.ref)}</b>${x.ref === refHoje() ? ' <span class="tag">até agora</span>' : ''}${x.falta.length ? ' <span class="tag manual">falta anotar</span>' : ''}<small class="so-cel">Entrou ${brl(x.entrou)}, saiu ${brl(x.gasto)}</small></td>${cel(x.entrou)}${cel(x.manter)}${cel(x.investido)}${x.partes.map((p) => cel(p.lucro)).join('')}<td class="num t2${neg(x.sobra)}"><b>${brl(x.sobra)}</b></td></tr>`).join('')}
+      <tr class="total"><td class="t1">Total desde o começo</td>${cel(d.total.entrou)}${cel(d.total.manter)}${cel(d.total.investido)}${d.total.partes.map((p) => cel(p.lucro)).join('')}<td class="num t2${neg(d.total.sobra)}">${brl(d.total.sobra)}</td></tr></tbody></table></section>`;
 
-    return `${faixa}${aviso}${metricas}<div class="grade g2"><div class="grade">${aPagar}
-      ${bloco('Valor certo', 'Vocês sabem quanto custa. Entra sozinho na data.', certos, 'Nenhum ainda. Exemplo: o domínio, R$ 40 por ano.', 'certo')}
-      ${bloco('Valor que varia', 'Só dá para saber quando cobram. Vocês anotam cada cobrança.', variam, 'Nenhum ainda. Exemplo: Neon e Render, que cobram pelo uso.', 'varia')}
-      </div><div class="grade">${conta}</div></div>${tabela}`;
+    return {
+      tit: 'Ganhos e gastos', sub: nav, dir: `<button class="btn so-pc" id="gPlanilha" ${ls.length ? '' : 'disabled'}>${svg('baixar')}Baixar planilha</button><button class="btn pri" data-lancarnovo>${svg('mais')}Lançar</button>`,
+      corpo: `${aviso}${conta}${tabela}<div class="grade g2m mt"><div class="grade">${aPagar}${cadastrados}</div><div class="grade">${partes}</div></div>${meses}`,
+    };
+  }
+
+  /** Planilha do que está na tela (mês e filtros), no formato que o Excel brasileiro abre direto */
+  function planilha() {
+    const m = mesAberto();
+    /* texto que começa com = + - @ viraria fórmula ao abrir */
+    const cel = (v) => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
+    const linhas = [['Dia', 'Descrição', 'Tipo', 'Sistema', 'Quem pagou', 'Situação', 'Valor'].map(cel).join(';'),
+      ...lista(m).map((l) => [cel(br(l.data)), cel(descricao(l)), cel(TIPOS[l.tipo][0]), cel(nomeS(l.sistema_id)), cel(l.quem ? (l.quem === 'equipe' ? 'Conta da equipe' : l.quem) : ''), cel(l.tipo === 'ganho' ? 'Recebido' : l.pago ? 'Pago' : 'A pagar'), (l.tipo === 'ganho' ? '' : '-') + dinheiro(l.valor)].join(';'))];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = `neorq-${m.ref}${sis === 'todos' ? '' : '-' + nomeSis().toLowerCase().replace(/[^a-z0-9]+/g, '')}${tipo === 'tudo' ? '' : '-' + tipo}.csv`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('Planilha baixada.');
   }
 
   /* ---------- painel lateral de um gasto ---------- */
   /** Uma cobrança na lista: se foi paga, os arquivos e o que dá para fazer */
   function cobranca(p) {
     const ver = (qual, nome, txt) => (nome ? `<a class="btn peq" href="/api/pagamentos/${p.id}/${qual}" target="_blank" rel="noopener" title="${esc(nome)}">${svg('clip')}${txt}</a>` : '');
-    const situacao = p.pago_em ? `<span class="pill p-paga">Pago em ${br(p.pago_em)}</span>` : devendo(p) ? '<span class="pill p-varia">A pagar</span>' : '';
+    const situacao = p.pago_em ? C.pilula('p-paga', 'ok', 'Pago em ' + br(p.pago_em)) : devendo(p) ? C.pilula('p-varia', 'relogio', 'A pagar') : '';
     return `<div class="acao cobr"><div class="cobr__l"><b class="num">${brl(p.valor)}</b>${situacao}</div>
       <div class="cobr__s">Cobrado em ${br(p.data)} · ${esc(quem(p.pago_por))} · ${p.sozinho ? 'entrou sozinho' : 'anotado por ' + esc(p.criado_por)}${p.nota ? '<br>' + esc(p.nota) : ''}</div>
       <div class="cobr__b">${devendo(p) ? `<button class="btn peq pri" data-gpagar="${p.id}">${svg('ok', 2.2)}Marcar como pago</button>` : ''}${ver('comprovante', p.comprovante_nome, 'Comprovante')}${p.pago_em ? `<button class="btn peq fant" data-gpagar="${p.id}">${p.comprovante_nome ? `${svg('editar')}Pagamento` : `${svg('clip')}Pôr comprovante`}</button>` : ''}${ver('anexo', p.anexo_nome, 'Anexo')}${p.anexo_nome ? '' : `<button class="btn peq fant" data-gpag="${p.id}">${svg('clip')}Anexar</button>`}<button class="btn peq fant" data-gpag="${p.id}">${svg('editar')}${p.pago_em ? 'Cobrança' : 'Corrigir'}</button></div></div>`;
@@ -117,16 +118,16 @@ window.telaGastos = (C) => {
     const est = g.estimativa ? `${brl(g.estimativa)} por ${g.estimativa_por === 'dia' ? 'dia' : 'mês'}` : '';
     const dados = [
       ['Já pagaram', brl(soma(pagos)), abertas.length ? `falta pagar ${brl(soma(abertas))}` : plural(pagos.length, 'pagamento', 'pagamentos')],
-      certo ? ['Próxima cobrança', g.proximo ? br(g.proximo) : '—', g.proximo ? 'entra sozinho na data' : enc ? 'gasto encerrado' : 'não se repete'] : ['Costuma dar', est || '—', est ? 'usado na previsão do mês' : 'usa a média dos últimos meses'],
+      certo ? ['Próxima cobrança', g.proximo ? br(g.proximo) : 'Nenhuma', g.proximo ? 'entra sozinho na data' : enc ? 'gasto encerrado' : 'não se repete'] : ['Costuma dar', est || 'Não sabem', est ? 'usado na previsão do mês' : 'usa a média dos últimos meses'],
       ['Quem paga', g.pago_por === 'equipe' ? 'Conta da equipe' : esc(g.pago_por), g.pago_por === 'equipe' ? 'com o dinheiro das mensalidades' : 'do bolso, recebe de volta na sobra'],
-      ['Cadastrado por', esc(g.criado_por || '—'), certo ? '' : 'começou em ' + br(g.inicio)],
+      ['Cadastrado por', esc(g.criado_por || 'sistema'), certo ? '' : 'começou em ' + br(g.inicio)],
     ];
-    gaveta(`<div class="gaveta__cab"><div style="flex:1"><small>${esc(g.categoria)}</small><h2>${esc(g.nome)}</h2><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><span class="pill ${enc ? 'p-cancelada' : certo ? 'p-aberto' : 'p-varia'}">${enc ? 'Encerrado' : certo ? 'Valor certo' : 'Valor que varia'}</span></div></div><button class="fechar" data-fgav aria-label="Fechar">×</button></div>
+    gaveta(`<div class="gaveta__cab"><div style="flex:1"><small>${esc(g.categoria)}, ${esc(nomeS(g.sistema_id))}</small><h2>${esc(g.nome)}</h2><div class="selos">${selTipo(g.investimento ? 'investimento' : 'gasto')}${C.pilula(enc ? 'p-cancelada' : certo ? 'p-aberto' : 'p-varia', enc ? 'cancel' : certo ? 'repete' : 'pulso', enc ? 'Encerrado' : certo ? 'Valor certo' : 'Valor que varia')}</div></div><button class="fechar" data-fgav aria-label="Fechar">${svg('x')}</button></div>
      <div class="gaveta__corpo">${certo ? `<div class="gaveta__valor num">${brl(g.valor)}</div><p class="suave" style="margin:4px 0 0">${REPETE[g.repete][0]}${REPETE[g.repete][2] > 1 && M().repartir ? `. Nas contas entra ${brl(porMes(g))} por mês.` : ''}</p>` : ''}
       ${enc ? `<div class="aviso vm" style="margin:16px 0">${svg('cancel')}<span>Encerrado por ${esc(g.encerrado_por)} em ${br(g.encerrado_em)}. O que já foi cobrado continua nas contas.</span></div>` : ''}
-      ${g.nota ? `<div class="aviso lj">${svg('mao')}<span>${esc(g.nota)}</span></div>` : ''}
+      ${g.nota ? `<div class="aviso rx">${svg('mao')}<span>${esc(g.nota)}</span></div>` : ''}
       <div class="dados">${dados.map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b>${c ? `<small>${c}</small>` : ''}</div>`).join('')}</div>
-      <h3 style="font-size:15px;margin:20px 0 4px">Cobranças</h3>
+      <h3>Cobranças</h3>
       ${g.pagamentos.length ? g.pagamentos.map(cobranca).join('') : `<p class="fraco">${certo ? 'A primeira entra sozinha em ' + br(g.inicio) + '.' : 'Quando a cobrança vier, clique em Anotar valor.'}</p>`}
      </div>
      <div class="gaveta__pe">${!certo && !enc ? `<button class="btn pri" data-ganotar="${g.id}">${svg('mais', 2.2)}Anotar valor</button>` : ''}<button class="btn" data-geditar="${g.id}">${svg('editar')}Editar</button>
@@ -140,7 +141,7 @@ window.telaGastos = (C) => {
   const selQuem = (id, atual) => `<select class="campo" id="${id}">${opcoes([['equipe', 'Conta da equipe'], ...SOCIOS.map((s) => [s, s, 'do bolso'])], atual)}</select>`;
   const campoAnexo = (rot, dica = 'A nota ou o print da cobrança.') => campo('gAnexo', rot, `<input class="campo" type="file" id="gAnexo" accept="image/jpeg,image/png,image/webp,application/pdf"><small class="fraco">${dica} Foto (JPG, PNG) ou PDF, até 8 MB.</small>`, true);
   /** Caixinha para tirar o arquivo que já está guardado */
-  const tirar = (nome, rot) => (nome ? `<div class="motivos"><label><input type="checkbox" id="gTirar"><span>${rot} <small class="suave">(${esc(nome)})</small></span></label></div>` : '');
+  const tirar = (nome, rot) => (nome ? `<div class="motivos"><label><input type="checkbox" id="gTirar"><span>${rot} <small>(${esc(nome)})</small></span></label></div>` : '');
   const tirarArquivo = () => ($('#gTirar')?.checked ? null : undefined);
   /** Lê o arquivo escolhido na janela (undefined = nenhum). Arquivo errado avisa com a mensagem certa */
   async function arquivoEscolhido(oque) {
@@ -152,22 +153,28 @@ window.telaGastos = (C) => {
   }
   const pe = (id, txt, dataId, extra = '') => `<div class="erro" id="gErro"></div><div class="pe">${extra}<button class="btn" data-fechar>Voltar</button><button class="btn pri" id="${id}" data-id="${dataId || ''}">${txt}</button></div>`;
 
-  function formGasto(tipo, id) {
-    const g = id ? acharG(id) : { nome: '', categoria: tipo === 'varia' ? 'Servidor' : 'Domínio', tipo, repete: 'ano', pago_por: 'equipe', estimativa_por: 'dia', inicio: hoje() };
+  const selSis = (id, atual) => `<select class="campo" id="${id}">${opcoes([['', 'neorq (geral)', 'da empresa'], ...C.dados().sistemas.map((x) => [x.id, x.nome])], atual ?? '')}</select>`;
+  /** Sistema que já vem escolhido num lançamento novo: o do filtro da tela */
+  const sisPadrao = () => (C.rota() === 'gastos' && +sis ? +sis : null);
+
+  function formGasto(tipo, id, inv = false) {
+    const g = id ? acharG(id) : inv ? { nome: '', categoria: 'Equipamento', tipo, repete: 'uma_vez', pago_por: 'equipe', estimativa_por: 'mes', inicio: hoje(), investimento: true, sistema_id: sisPadrao() } : { nome: '', categoria: tipo === 'varia' ? 'Servidor' : 'Domínio', tipo, repete: 'ano', pago_por: 'equipe', estimativa_por: 'dia', inicio: hoje(), sistema_id: sisPadrao() };
     const certo = g.tipo === 'certo', v = (x) => (x ? dinheiro(x) : '');
     const tipoCard = (t, tit, sub) => `<label><input type="radio" name="gTipo" value="${t}" ${g.tipo === t ? 'checked' : ''}><span><b>${tit}</b><small>${sub}</small></span></label>`;
-    abrir(`${cab(id ? 'Editar gasto' : 'Novo gasto', id ? esc(g.nome) : 'O que vocês pagam para manter o Fomito')}
+    abrir(`${cab(`${id ? 'Editar' : 'Novo'} ${g.investimento ? 'investimento' : 'gasto'}`, id ? esc(g.nome) : g.investimento ? 'O que vocês compram para a empresa crescer' : 'O que vocês pagam para manter os sistemas e a empresa')}
      ${id ? '' : `<div class="motivos tipos">${tipoCard('certo', 'Valor certo', 'Já sabem quanto custa. Ex.: domínio, R$ 40 por ano.')}${tipoCard('varia', 'Valor que varia', 'Só sabem quando cobram. Ex.: Neon e Render.')}</div>`}
-     <div class="campos">${campo('gNome', 'Nome do gasto', `<input class="campo" id="gNome" maxlength="80" value="${esc(g.nome)}" placeholder="${certo ? 'Ex.: Domínio neorq.com.br' : 'Ex.: Neon'}">`)}
+     <div class="campos">${campo('gNome', g.investimento ? 'O que é' : 'Nome do gasto', `<input class="campo" id="gNome" maxlength="80" value="${esc(g.nome)}" placeholder="${g.investimento ? 'Ex.: Impressora para demonstração' : certo ? 'Ex.: Domínio neorq.com.br' : 'Ex.: Neon'}">`)}
       ${campo('gCat', 'Categoria', `<select class="campo" id="gCat">${opcoes(M().categorias.map((c) => [c, c]), g.categoria)}</select>`)}
       ${certo ? campo('gValor', 'Valor de cada cobrança', `<input class="campo" id="gValor" inputmode="decimal" value="${v(g.valor)}" placeholder="0,00">`)
         + (id ? '' : campo('gRepete', 'Quando se repete', `<select class="campo" id="gRepete">${opcoes(Object.entries(REPETE).map(([k, x]) => [k, x[0]]), g.repete)}</select>`) + campo('gInicio', 'Data da primeira cobrança', `<input class="campo" type="date" id="gInicio" value="${g.inicio}">`))
         : campo('gEst', 'Costuma dar quanto? (opcional)', `<input class="campo" id="gEst" inputmode="decimal" value="${v(g.estimativa)}" placeholder="Ex.: 3,70">`)
         + campo('gEstPor', 'Esse valor é', `<select class="campo" id="gEstPor">${opcoes([['dia', 'Por dia'], ['mes', 'Por mês']], g.estimativa_por)}</select>`)
         + (id ? '' : campo('gInicio', 'Usam desde quando', `<input class="campo" type="date" id="gInicio" value="${g.inicio}" max="${hoje()}">`))}
+      ${campo('gSis', 'De qual sistema', selSis('gSis', g.sistema_id))}
       ${campo('gQuem', 'Quem paga', selQuem('gQuem', g.pago_por))}
       ${campo('gNota', 'Anotação (opcional)', `<input class="campo" id="gNota" maxlength="300" value="${esc(g.nota || '')}">`, true)}
       ${certo && !id ? campoAnexo('Anexo da primeira cobrança (opcional)') : ''}</div>
+     <div class="motivos"><label><input type="checkbox" id="gInv" ${g.investimento ? 'checked' : ''}><span><b>É um investimento</b><br><small>Dinheiro para crescer, como equipamento e divulgação. Aparece separado dos gastos de manter.</small></span></label></div>
      <div id="gPrevia" data-tipo="${g.tipo}" data-id="${id || ''}"></div>${pe('gSalvar', 'Salvar', id)}`);
     previa();
   }
@@ -188,6 +195,38 @@ window.telaGastos = (C) => {
       if (est > 0) t = `${porDia ? `${brl(est)} por dia dá uns ${brl(est * diasMes(refHoje()))} neste mês. ` : ''}Esse valor só serve para a previsão. ${t}`;
     }
     cx.innerHTML = t ? `<div class="aviso az">${svg('cal')}<span>${esc(t)}</span></div>` : '';
+  }
+
+  /* Ganho avulso: o que entra fora da mensalidade */
+  function formGanho(id) {
+    const g = id ? M().ganhos.find((x) => x.id === +id) : { descricao: '', data: hoje(), sistema_id: sisPadrao(), restaurante_id: null, nota: '' };
+    const clientes = C.dados().restaurantes.filter((r) => r.ativo || r.id === g.restaurante_id);
+    abrir(`${cab(id ? 'Editar ganho' : 'Novo ganho', 'O que entra fora da mensalidade, como taxa de implantação')}
+     <div class="campos">${campo('gaDesc', 'De onde veio', `<input class="campo" id="gaDesc" maxlength="120" value="${esc(g.descricao)}" placeholder="Ex.: Implantação do sistema">`, true)}
+      ${campo('gaValor', 'Valor', `<input class="campo" id="gaValor" inputmode="decimal" value="${g.valor ? dinheiro(g.valor) : ''}" placeholder="0,00">`)}
+      ${campo('gaData', 'Dia em que caiu', `<input class="campo" type="date" id="gaData" value="${g.data}" max="${hoje()}">`)}
+      ${campo('gaCli', 'Cliente (opcional)', `<select class="campo" id="gaCli">${opcoes([['', 'Nenhum'], ...clientes.map((r) => [r.id, r.nome, nomeS(r.sistema_id)])], g.restaurante_id ?? '')}</select>`)}
+      ${campo('gaSis', 'De qual sistema', selSis('gaSis', g.sistema_id))}
+      ${campo('gaNota', 'Anotação (opcional)', `<input class="campo" id="gaNota" maxlength="300" value="${esc(g.nota || '')}">`, true)}</div>
+     ${id ? `<p class="fraco" style="margin-top:12px">Anotado por ${esc(g.criado_por)}.</p>` : ''}
+     ${pe('gaSalvar', id ? 'Salvar' : 'Anotar ganho', id, id ? `<button class="btn nao" id="gaExcluir" data-id="${id}" style="margin-right:auto">Excluir</button>` : '')}`);
+    sistemaDoCliente();
+  }
+  /* o ganho de um cliente é sempre do sistema dele */
+  function sistemaDoCliente() {
+    const r = acharR($('#gaCli').value), s = $('#gaSis');
+    s.disabled = !!r; if (r) s.value = r.sistema_id;
+    window.Escolha.atualizar(s);
+  }
+
+  /** O botão Lançar: escolhe o que vai anotar */
+  function escolherLancamento() {
+    const op = (qual, cls, ic, t, s) => `<button data-glancar="${qual}"><span class="ico ${cls}">${svg(ic)}</span><span><b>${t}</b><small>${s}</small></span></button>`;
+    abrir(`${cab('O que vocês querem lançar?')}<div class="lancar">
+      ${op('ganho', '', 'subiu', 'Ganho', 'Dinheiro que entrou fora da mensalidade, como uma implantação')}
+      ${op('gasto', 'roxo', 'desceu', 'Gasto', 'O que mantém os sistemas: servidor, domínio, internet')}
+      ${op('investimento', 'cheio', 'broto', 'Investimento', 'O que faz a empresa crescer: equipamento, divulgação')}
+      ${op('fatura', '', 'doc', 'Mensalidade à mão', 'A fatura de um cliente, sem esperar a cobrança automática')}</div>`);
   }
 
   function formPagamento(gid, pid, ref) {
@@ -250,17 +289,32 @@ window.telaGastos = (C) => {
     '[data-ganotar]': (b) => formPagamento(b.dataset.ganotar, null, b.dataset.ref),
     '[data-gpagar]': (b) => formPagar(b.dataset.gpagar),
     '[data-gpag]': (b) => formPagamento(null, b.dataset.gpag),
-    '[data-gnovo]': (b) => formGasto(b.dataset.gnovo),
+    '#gPlanilha': planilha,
+    '[data-gtipo]': (b) => { tipo = b.dataset.gtipo; render(); },
+    '[data-gsis]': (b) => { sis = b.dataset.gsis; render(); },
+    '[data-gganho]': (b) => formGanho(b.dataset.gganho),
+    '[data-glancar]': (b) => { const q = b.dataset.glancar; if (q === 'ganho') formGanho(); else if (q === 'fatura') C.lancarFatura(); else formGasto('certo', null, q === 'investimento'); },
+    '#gaSalvar': (b) => {
+      const id = b.dataset.id, corpo = { descricao: $('#gaDesc').value.trim(), valor: reais($('#gaValor').value), data: $('#gaData').value, sistema_id: $('#gaSis').value || null, restaurante_id: $('#gaCli').value || null, nota: $('#gaNota').value };
+      if (!corpo.descricao) return erro('Escreva de onde veio o ganho.', '#gaDesc');
+      if (!(corpo.valor > 0)) return erro('Confira o valor. Exemplo: 600,00', '#gaValor');
+      if (!corpo.data) return erro('Escolha o dia.', '#gaData');
+      return gravar(b, async () => { await api(id ? '/ganhos/' + id : '/ganhos', corpo, id ? 'PUT' : 'POST'); fechar(); await carregar(); toast(id ? 'Ganho salvo.' : 'Ganho anotado.'); });
+    },
+    '#gaExcluir': (b) => {
+      if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Clique de novo para excluir'; return null; }
+      return gravar(b, async () => { await api(`/ganhos/${b.dataset.id}/excluir`, {}); fechar(); await carregar(); toast('Ganho excluído. Saiu das contas.'); });
+    },
     '[data-geditar]': (b) => formGasto(null, b.dataset.geditar),
     '[data-gfim]': (b) => formFim(b.dataset.gfim, b.dataset.id),
-    '[data-gmes]': (b) => { mes = b.dataset.gmes || null; render(); if (b.tagName === 'TR') window.scrollTo({ top: 0 }); },
+    '[data-gmes]': (b) => { mes = b.dataset.gmes || null; render(); if (b.tagName === 'TR') window.scrollTo(0, 0); },
     '[data-gver]': (b) => abrirGasto(b.dataset.gver),
     '#gDividir': formDivisao,
     '[data-greabrir]': (b) => gravar(b, async () => { await api(`/gastos/${b.dataset.greabrir}/reabrir`, {}); await carregar(); toast('Voltou a contar a partir de hoje.'); }),
     '#gSalvar': (b) => {
       const tipo = $('#gPrevia').dataset.tipo, id = b.dataset.id;
-      const corpo = { tipo, nome: $('#gNome').value.trim(), categoria: $('#gCat').value, pago_por: $('#gQuem').value, nota: $('#gNota').value };
-      if (!corpo.nome) return erro('Escreva o nome do gasto.', '#gNome');
+      const corpo = { tipo, nome: $('#gNome').value.trim(), categoria: $('#gCat').value, pago_por: $('#gQuem').value, nota: $('#gNota').value, sistema_id: $('#gSis').value || null, investimento: $('#gInv').checked };
+      if (!corpo.nome) return erro('Escreva o nome.', '#gNome');
       if (tipo === 'certo') {
         corpo.valor = reais($('#gValor').value);
         if (!(corpo.valor > 0)) return erro('Confira o valor. Exemplo: 40,00', '#gValor');
@@ -273,7 +327,7 @@ window.telaGastos = (C) => {
       return gravar(b, async () => {
         corpo.anexo = await arquivoEscolhido('O anexo');
         const j = await api(id ? '/gastos/' + id : '/gastos', corpo, id ? 'PUT' : 'POST');
-        fechar(); await carregar(); if (!id) abrirGasto(j.id); toast(id ? 'Gasto salvo.' : 'Gasto cadastrado.');
+        fechar(); await carregar(); if (!id) abrirGasto(j.id); toast(id ? 'Salvo.' : corpo.investimento ? 'Investimento cadastrado.' : 'Gasto cadastrado.');
       });
     },
     '#gpSalvar': (b) => {
@@ -330,9 +384,10 @@ window.telaGastos = (C) => {
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'gAnexo') $('#gErro').textContent = '';
-    if (e.target.name === 'gTipo') { const nome = $('#gNome').value; formGasto(e.target.value); $('#gNome').value = nome; }
+    if (e.target.id === 'gaCli') sistemaDoCliente();
+    if (e.target.name === 'gTipo') { const nome = $('#gNome').value, inv = $('#gInv').checked, s = $('#gSis').value; formGasto(e.target.value, null, inv); $('#gNome').value = nome; $('#gSis').value = s; window.Escolha.atualizar($('#gSis')); }
     if (['gRepete', 'gInicio', 'gEstPor'].includes(e.target.id)) previa();
   });
 
-  return { tela, abrirGasto };
+  return { tela, abrirGasto, faltas, escolherLancamento, filtrar: (s) => { sis = s; tipo = 'tudo'; mes = null; } };
 };

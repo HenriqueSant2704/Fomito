@@ -1,7 +1,8 @@
 /* Caixa de escolha própria do controle (17/12): troca a caixa padrão do navegador (<select class="campo">)
-   por uma no visual do Fomito. O <select> de verdade continua na página, escondido: o resto do sistema
+   por uma no visual do sistema. O <select> de verdade continua na página, escondido: o resto do sistema
    lê e muda ele como sempre, e esta caixa só mostra e escolhe.
    - Liga sozinha em todo <select class="campo"> que aparecer (telas e janelas).
+   - Opção com data-cor mostra um quadradinho da cor.
    - Opção com data-info mostra esse texto à direita, mais apagado (ex.: "já tem fatura · Paga").
    - Teclado: setas, Home/End, Enter/Espaço escolhem, Esc fecha, letra pula para a opção que começa com ela. */
 (function () {
@@ -16,7 +17,7 @@
     const id = 'esc' + (++seq);
     const caixa = document.createElement('div');
     caixa.className = 'escolha';
-    caixa.innerHTML = `<button type="button" class="escolha__btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}"><span class="escolha__txt"></span><span class="escolha__info"></span>${CHEVRON}</button>
+    caixa.innerHTML = `<button type="button" class="escolha__btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}"><i class="escolha__cor"></i><span class="escolha__txt"></span><span class="escolha__info"></span>${CHEVRON}</button>
       <div class="escolha__lista" id="${id}" role="listbox" tabindex="-1" hidden></div>`;
     sel.after(caixa);
     sel.classList.add('escolha__nativo');
@@ -32,11 +33,12 @@
       const o = sel.options[sel.selectedIndex];
       caixa.querySelector('.escolha__txt').textContent = o ? o.textContent : 'Escolha';
       caixa.querySelector('.escolha__info').textContent = o?.dataset.info || '';
+      const cor = caixa.querySelector('.escolha__btn .escolha__cor'); if (o?.dataset.cor) cor.style.background = o.dataset.cor; else cor.removeAttribute('style');
       btn.disabled = sel.disabled;
     }
     function montar() {
       lista.innerHTML = opcoes().map((o, i) => `<div class="escolha__op${o.disabled ? ' off' : ''}${i === sel.selectedIndex ? ' sel' : ''}" role="option" id="${id}-${i}" data-i="${i}" aria-selected="${i === sel.selectedIndex}"${o.disabled ? ' aria-disabled="true"' : ''}>
-        <span class="escolha__ok">${i === sel.selectedIndex ? CHECK : ''}</span><span class="escolha__nome">${esc(o.textContent)}</span>${o.dataset.info ? `<span class="escolha__tag">${esc(o.dataset.info)}</span>` : ''}</div>`).join('');
+        <span class="escolha__ok">${i === sel.selectedIndex ? CHECK : ''}</span>${o.dataset.cor ? `<i class="escolha__cor" style="background:${esc(o.dataset.cor)}"></i>` : ''}<span class="escolha__nome">${esc(o.textContent)}</span>${o.dataset.info ? `<span class="escolha__tag">${esc(o.dataset.info)}</span>` : ''}</div>`).join('');
     }
     function marcar(i) {
       foco = i;
