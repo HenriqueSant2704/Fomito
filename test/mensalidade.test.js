@@ -1,15 +1,21 @@
 // Mensalidade do Fomito (15/12): a ponte do painel com o controle central (src/mensalidade.js).
 // Sobe um controle de mentira (o mesmo formato combinado com a conversa do controle) e confere:
-//   • sem CONTROLE_URL/CONTROLE_CHAVE: { ligada: false } e nada é chamado
+//   • sem chave (nem no servidor, nem no banco): { ligada: false } e nada é chamado
 //   • a chave vai no "Authorization: Bearer", a lista passa limpa (só os campos combinados) e fica guardada
 //   • chave errada e controle fora do ar viram 503 com a mensagem para quem usa (nada trava)
 //   • "Já paguei": comprovante obrigatório (foto ou PDF de verdade), data do pagamento; o 409 do controle chega à tela
 //   • o comprovante enviado volta com o tipo certo
-const { test } = require('node:test');
+//   • Configurações › Financeiro (26/12): a chave colada é testada antes de guardar, não volta para a tela e só o
+//     administrador mexe; com CONTROLE_CHAVE no servidor, vale a do servidor
+const { zerar, pular } = require('./ajuda-banco');
+const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const { subir } = require('./ajuda-servidor');
 
-const CHAVE = 'chave-de-teste-123';
+after(() => { if (!pular) return require('../src/db').pool.end(); });
+
+const CHAVE = 'fmt_' + 'a1'.repeat(24);
 const PNG = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString('base64');
 
 function controleDeMentira() {
@@ -53,7 +59,8 @@ test('mensalidade: ponte com o controle central', async (t) => {
   const m = require('../src/mensalidade');
   const ligar = (u = url, c = CHAVE) => { process.env.CONTROLE_URL = u; process.env.CONTROLE_CHAVE = c; m.esquecer(); };
   try {
-    await t.test('sem as variáveis: desligada e nada é chamado', async () => {
+    await t.test('sem a chave: desligada e nada é chamado', { skip: pular }, async () => {
+      await zerar(); await require('../src/db').query('DELETE FROM mensalidade_conexao');
       delete process.env.CONTROLE_URL; delete process.env.CONTROLE_CHAVE;
       assert.deepEqual(await m.obter(), { ligada: false });
       assert.equal(visto.chamadas, 0);
@@ -114,6 +121,58 @@ test('mensalidade: ponte com o controle central', async (t) => {
     if (antes.url === undefined) delete process.env.CONTROLE_URL; else process.env.CONTROLE_URL = antes.url;
     if (antes.chave === undefined) delete process.env.CONTROLE_CHAVE; else process.env.CONTROLE_CHAVE = antes.chave;
     m.esquecer();
+    await new Promise((ok) => sv.close(ok));
+  }
+});
+
+test('Configurações › Financeiro: conectar pelo painel', { skip: pular }, async () => {
+  const db = await zerar();
+  await db.query('DELETE FROM mensalidade_conexao');
+  const { app, visto } = controleDeMentira();
+  const sv = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
+  sv.keepAliveTimeout = 1;
+  const antes = { url: process.env.CONTROLE_URL, chave: process.env.CONTROLE_CHAVE };
+  process.env.CONTROLE_URL = `http://127.0.0.1:${sv.address().port}`; delete process.env.CONTROLE_CHAVE;
+  const m = require('../src/mensalidade'), OUTRA = 'fmt_' + 'b2'.repeat(24);
+  const guardadas = async () => (await db.query('SELECT chave FROM mensalidade_conexao')).rows.map((r) => r.chave);
+  m.esquecer();
+  try {
+    assert.deepEqual(await m.situacao(), { conectada: false });
+    /* incompleta: nem chega a perguntar; errada: o controle recusa. Nada é guardado */
+    for (const chave of ['', 'fmt_123', CHAVE.toUpperCase(), 'x'.repeat(52)]) await assert.rejects(m.conectar({ chave }), { status: 400 });
+    assert.equal(visto.chamadas, 0);
+    await assert.rejects(m.conectar({ chave: OUTRA }), { status: 400, message: /não reconheceu/ });
+    assert.deepEqual(await guardadas(), []);
+    assert.deepEqual(await m.obter(), { ligada: false });
+
+    /* certa (com espaço em volta, de quem copiou): conecta, aparece sem reiniciar e a chave não volta */
+    const r = await m.conectar({ chave: ` ${CHAVE}\n` }, 'Dono');
+    assert.deepEqual({ ...r, em: !!r.em }, { conectada: true, origem: 'painel', fim: CHAVE.slice(-4), nome: 'Grupo 3 Irmãos', em: true, erro: null });
+    assert.ok(!JSON.stringify(r).includes(CHAVE));
+    assert.equal((await m.obter()).ligada, true);
+    assert.equal(visto.autorizacoes.at(-1), `Bearer ${CHAVE}`);
+
+    /* trocar por uma que não funciona não derruba a que funciona */
+    await assert.rejects(m.conectar({ chave: OUTRA }), { status: 400 });
+    assert.deepEqual(await guardadas(), [CHAVE]);
+
+    /* chave cancelada no controle: a tela avisa em vez de dizer Conectado */
+    await db.query('UPDATE mensalidade_conexao SET chave = $1', [OUTRA]); m.esquecer();
+    assert.match((await m.situacao()).erro, /não confere/);
+
+    /* a do servidor vale mais, e a tela não troca */
+    process.env.CONTROLE_CHAVE = CHAVE; m.esquecer();
+    const s = await m.situacao();
+    assert.deepEqual([s.origem, s.nome, s.erro], ['servidor', 'Grupo 3 Irmãos', null]);
+    await assert.rejects(m.conectar({ chave: CHAVE }), { status: 409 });
+
+    /* sem login: nem a situação */
+    const srv = await subir(db);
+    try { for (const metodo of ['GET', 'POST']) assert.equal((await srv.chamar(metodo, '/api/mensalidade/conexao', metodo === 'POST' ? { corpo: { chave: CHAVE } } : {})).status, 401); } finally { await srv.fechar(); }
+  } finally {
+    if (antes.url === undefined) delete process.env.CONTROLE_URL; else process.env.CONTROLE_URL = antes.url;
+    if (antes.chave === undefined) delete process.env.CONTROLE_CHAVE; else process.env.CONTROLE_CHAVE = antes.chave;
+    await db.query('DELETE FROM mensalidade_conexao'); m.esquecer();
     await new Promise((ok) => sv.close(ok));
   }
 });

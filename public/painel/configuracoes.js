@@ -8,6 +8,7 @@
    Uma linha de abas, na ordem de montar a loja. Cada aba aparece só para quem pode usá-la:
      • Pagamentos (formas de pagamento e "Como mostrar a taxa"): só o administrador (rotas /financeiro/formas e
        /financeiro/taxa-modo; decidem em qual caixa o dinheiro entra e quanto sai de taxa);
+     • Financeiro (a chave que liga este sistema ao neorq Controle; mensalidade.js): só o administrador;
      • as outras: quem tem "Configurações" (tela.configuracoes), a mesma permissão das rotas delas.
    A antiga página "Configurações › Caixa" (seção contas) virou a aba Caixas: ?secao=contas abre esta aba (painel.js).
 
@@ -26,8 +27,9 @@ const ABAS_CONFIG = [
   ["impressao", "impressora", "Impressora e som", "config"],
   ["whatsapp", "whatsapp", "WhatsApp", "config"],
   ["marca", "paleta", "Sua marca", "config"],
+  ["financeiro", "conta", "Financeiro", "admin"],
 ];
-/* Abas com a faixa "Salvar alterações" (Caixas só tem cadastros, que salvam na janela) */
+/* Abas com a faixa "Salvar alterações" (Caixas só tem cadastros, que salvam na janela; Financeiro tem o botão Conectar) */
 const ABAS_COM_FAIXA = ["loja", "pagamentos", "mesa", "impressao", "whatsapp", "marca"];
 /* Abas que mostram cadastros do caixa (fin.contas, fin.categorias e fin.formasCfg, de financeiro.js) */
 const ABAS_COM_CADASTRO = ["pagamentos", "caixas"];
