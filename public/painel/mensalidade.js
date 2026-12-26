@@ -8,7 +8,7 @@
        ao abrir o painel e a faixa do topo ficam à vista da equipe, por isso mostram só o mês e o vencimento.
      • Lembrete: faltando N dias (dias_aviso, 10) para o vencimento ou com a fatura vencida, uma janela ao abrir o painel
        e uma faixa no topo de todas as páginas, até o restaurante informar o pagamento.
-     • Pagar: dados do Pix (chave, nome da conta, valor). "Já paguei": comprovante OBRIGATÓRIO → "Em análise" até a
+     • Pagar: QR Code e código do Pix com o valor já dentro (26/12, na fatura atual e na janela) ou os dados para digitar. "Já paguei": comprovante OBRIGATÓRIO → "Em análise" até a
        equipe Fomito confirmar no controle central (aí vira "Paga"). Recusa volta com o motivo.
    Quem vê: o administrador e quem tem "Ver a mensalidade do Fomito" (mensalidade.ver, 17/12) no perfil. Sem a
    chave do restaurante, nada aparece.
@@ -163,7 +163,7 @@ function renderMensalidade() {
   if (f) {
     const analise = f.sit === "Em análise";
     const passos = [
-      `Clique em <b>Pagar</b> e faça o Pix${pix.nome ? ` para ${escMens(pix.nome)}` : ""}`,
+      f.pix ? "Leia o <b>QR Code</b> no app do seu banco e confirme o Pix" : `Clique em <b>Pagar</b> e faça o Pix${pix.nome ? ` para ${escMens(pix.nome)}` : ""}`,
       "Clique em <b>Já paguei</b> e anexe o comprovante",
       "A equipe Fomito confere e a fatura fica <b>Paga</b>",
     ];
@@ -172,6 +172,7 @@ function renderMensalidade() {
         <div><div class="mens-atual__rotulo">Fatura atual${f.numero ? ` · ${escMens(f.numero)}` : ""}</div><div class="mens-atual__mes">${f.mes}</div></div>
         ${tagMens(f)}
       </div>
+      <div class="${f.pix ? "mens-atual__corpo" : "mens-atual__simples"}"><div>
       <div class="mens-atual__numeros">
         <div><span>Valor</span><strong class="grande">${moeda(f.valor)}</strong></div>
         <div><span>Vencimento</span><strong>${capMens(semanaMens(f.venc))}</strong></div>
@@ -185,8 +186,9 @@ function renderMensalidade() {
       <div class="mens-atual__acoes">
         ${analise
           ? (f.comprovante ? `<button class="btn btn--contorno" data-mens-comprovante="${f.id}">${icone("clipe", "ic--sm")} Ver comprovante enviado</button>` : "")
-          : `<button class="btn btn--primario" data-mens-pagar="${f.id}">${icone("pix", "ic--sm")} Pagar</button><button class="btn btn--contorno" data-mens-paguei="${f.id}">${icone("clipe", "ic--sm")} Já paguei</button>`}
+          : `${f.pix ? copiarPixMens(f) : `<button class="btn btn--primario" data-mens-pagar="${f.id}">${icone("pix", "ic--sm")} Pagar</button>`}<button class="btn btn--contorno" data-mens-paguei="${f.id}">${icone("clipe", "ic--sm")} Já paguei</button>`}
       </div>
+      </div>${f.pix ? `<figure class="mens-qr">${qrMens(f)}<figcaption>Pix de <b>${moeda(f.valor)}</b>${pix.nome ? `<br>para ${escMens(pix.nome)}` : ""}</figcaption></figure>` : ""}</div>
     </section>`;
   } else if (canceladoMens()) {
     atual = `<section class="card painel-card mens-atual" aria-label="Fatura atual">
@@ -259,6 +261,10 @@ const topoMens = (titulo) => `<div class="folha__topo"><h2>${titulo}</h2><button
 const etapasMens = (n) => `<div class="etapas-pag"><span data-n="1" class="${n === 1 ? "ativa" : "feita"}">Fazer o Pix</span><i></i><span data-n="2" class="${n === 2 ? "ativa" : ""}">Enviar o comprovante</span><i></i><span data-n="3">Equipe Fomito confere</span></div>`;
 const faturaDoId = (id) => faturasMens().find((x) => String(x.id) === String(id));
 
+/* QR Code e código do Pix (26/12): vêm prontos do servidor, com o valor da fatura */
+const qrMens = (f) => `<img class="mens-qr__img" src="${escMens(f.pix.qr)}" alt="QR Code do Pix de ${moeda(f.valor)}">`;
+const copiarPixMens = (f) => `<button class="btn btn--primario" data-foco data-mens-copiar="${escMens(f.pix.codigo)}" data-mens-copiar-nome="Código Pix">${icone("copiar", "ic--sm")} Copiar código Pix</button>`;
+
 /* Passo 1: os dados do Pix */
 function janelaPagarMens(id) {
   const f = faturaDoId(id);
@@ -267,14 +273,16 @@ function janelaPagarMens(id) {
   janelaMens(`${topoMens(`Pagar mensalidade · ${f.mesCurto}`)}
     ${etapasMens(1)}
     <div class="pix">
-      <div class="pix__linha"><div class="pix__cab"><span class="pix__logo">${icone("pix")}</span><div><b style="font-size:15px">Pague por Pix</b><span>No app do seu banco: Pix › Pagar com chave</span></div></div></div>
+      ${f.pix
+        ? `<div class="pix__linha pix__qr">${qrMens(f)}<div><b>Leia o QR Code</b><span>No app do seu banco: Pix › Ler QR Code. O valor já vem preenchido.</span><span>Está no celular? Copie o código e use Pix › Copia e cola.</span>${copiarPixMens(f)}</div></div>`
+        : `<div class="pix__linha"><div class="pix__cab"><span class="pix__logo">${icone("pix")}</span><div><b style="font-size:15px">Pague por Pix</b><span>No app do seu banco: Pix › Pagar com chave</span></div></div></div>`}
       <div class="pix__linha"><div><span>Chave Pix${pix.tipo ? ` (${escMens(pix.tipo.toLowerCase())})` : ""}</span><b>${escMens(pix.chave) || "—"}</b></div>${pix.chave ? `<button class="btn btn--sm btn--contorno" data-mens-copiar="${escMens(pix.chave)}" data-mens-copiar-nome="Chave Pix">${icone("copiar", "ic--sm")} Copiar</button>` : ""}</div>
       <div class="pix__linha"><div><span>Nome da conta</span><b>${escMens(pix.nome) || "—"}</b></div></div>
       <div class="pix__linha pix__linha--valor"><div><span>Valor a pagar</span><b>${moeda(f.valor)}</b></div><button class="btn btn--sm btn--contorno" data-mens-copiar="${f.valor.toFixed(2).replace(".", ",")}" data-mens-copiar-nome="Valor">${icone("copiar", "ic--sm")} Copiar</button></div>
       <div class="pix__linha"><div><span>Referente a</span><b style="font-size:14px">Mensalidade de ${f.mes} · vence ${semanaMens(f.venc)}</b></div></div>
     </div>
     ${pix.nome ? `<div class="aviso">${icone("info", "ic--sm")}<span>Confira se o nome que aparece no seu banco é <b>${escMens(pix.nome)}</b> antes de confirmar o Pix.</span></div>` : ""}
-    <div class="dialogo__acoes"><button class="btn btn--contorno" data-mens-fechar>Pagar depois</button><button class="btn btn--primario" data-foco data-mens-paguei="${f.id}">${icone("check", "ic--sm")} Já paguei</button></div>`);
+    <div class="dialogo__acoes"><button class="btn btn--contorno" data-mens-fechar>Pagar depois</button><button class="btn btn--primario" ${f.pix ? "" : "data-foco"} data-mens-paguei="${f.id}">${icone("check", "ic--sm")} Já paguei</button></div>`);
 }
 
 /* Passo 2: o comprovante (obrigatório) */
