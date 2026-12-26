@@ -21,9 +21,8 @@ O mês escolhido no Início é o mesmo do Dinheiro. As cores são as três da lo
 ## Como ele se liga aos restaurantes
 
 1. Ao cadastrar um restaurante aqui, o controle gera uma **chave** só dele (aparece uma vez).
-2. Na hospedagem do restaurante (Render › Environment) ficam:
-   - `CONTROLE_URL` = endereço deste controle
-   - `CONTROLE_CHAVE` = a chave do restaurante
+2. No painel do restaurante, o administrador cola a chave em **Configurações › Financeiro** e toca em Conectar.
+   No 3 Irmãos ela fica no servidor (`CONTROLE_CHAVE`), que vale mais do que a do painel. `CONTROLE_URL` só é preciso para usar outro endereço do controle.
 3. A página **Mensalidade** do painel do restaurante pede ao controle as faturas daquele restaurante e envia o comprovante para cá.
    Quem pede é o servidor do restaurante, nunca o navegador. Cada chave só enxerga as faturas do próprio restaurante.
 

@@ -52,7 +52,7 @@ window.telaSistemas = (C) => {
   function blocoFicha(r, s) {
     const chave = `<section class="cartao secao"><div class="secao__cab"><h2>Mensalidade no painel do cliente</h2></div>
       <div class="chave-box"><span class="ico ${r.chave_fim ? 'verde' : ''}">${svg('chave')}</span><div style="flex:1"><b>${r.chave_fim ? 'Chave em uso' : 'Sem chave'}</b><br>${r.chave_fim ? `<code>…${esc(r.chave_fim)}</code>` : `<span class="fraco">O cliente não vê as faturas no painel</span>`}</div><button class="btn peq" data-chave="${r.id}">${r.chave_fim ? 'Gerar chave nova' : 'Gerar chave'}</button></div>
-      <p class="suave" style="margin-top:14px">A chave fica na configuração do sistema do cliente. É com ela que o painel dele mostra as faturas e manda os comprovantes para cá.</p>
+      <p class="suave" style="margin-top:14px">${s.codigo === 'fomito' ? 'A chave é colada no painel do restaurante, em Configurações › Financeiro.' : 'A chave fica na configuração do sistema do cliente.'} É com ela que o painel dele mostra as faturas e manda os comprovantes para cá.</p>
       ${r.chave_fim ? `<div class="aviso am">${svg('alerta')}<span>Gerar uma chave nova faz a antiga parar na hora. Só gere se a antiga se perdeu ou vazou.</span></div>` : ''}</section>`;
     const outro = s.ligado || r.externo_id ? `<section class="cartao secao"><div class="secao__cab"><h2>No ${esc(s.nome)}</h2></div>${noOutro(r, s, true)}</section>` : '';
     return `<div class="grade">${outro}${chave}</div>`;
