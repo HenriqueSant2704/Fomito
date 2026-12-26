@@ -5,6 +5,7 @@
 //   • chave errada e controle fora do ar viram 503 com a mensagem para quem usa (nada trava)
 //   • "Já paguei": comprovante obrigatório (foto ou PDF de verdade), data do pagamento; o 409 do controle chega à tela
 //   • o comprovante enviado volta com o tipo certo
+//   • QR do Pix (26/12): só na fatura a pagar, com a chave no formato do banco, o valor certo e o código verificador
 //   • Configurações › Financeiro (26/12): a chave colada é testada antes de guardar, não volta para a tela e só o
 //     administrador mexe; com CONTROLE_CHAVE no servidor, vale a do servidor
 const { zerar, pular } = require('./ajuda-banco');
@@ -78,6 +79,8 @@ test('mensalidade: ponte com o controle central', async (t) => {
       assert.equal(d.faturas.length, 2);
       assert.equal(d.faturas[0].situacao, 'em_aberto');
       assert.equal(d.faturas[0].extra, undefined, 'só os campos combinados');
+      assert.match(d.faturas[0].pix.codigo, /5406149\.90/, 'a fatura a pagar vem com o Pix do valor dela');
+      assert.equal(d.faturas[1].pix, null, 'a paga, não');
       assert.equal(d.faturas[1].observacao, 'boi/b', 'sinais < > saem do texto');
       assert.equal(visto.autorizacoes.at(-1), `Bearer ${CHAVE}`);
       const n = visto.chamadas;
@@ -108,7 +111,8 @@ test('mensalidade: ponte com o controle central', async (t) => {
       assert.deepEqual(Object.keys(visto.ultimoEnvio).sort(), ['arquivo_base64', 'data_pagamento', 'nome', 'observacao', 'tipo']);
       assert.equal(visto.ultimoEnvio.tipo, 'image/png');
       assert.equal(Buffer.from(visto.ultimoEnvio.arquivo_base64, 'base64')[0], 0x89);
-      assert.equal((await m.obter()).faturas[0].situacao, 'em_analise', 'depois do envio a lista vem nova');
+      const nova = (await m.obter()).faturas[0];
+      assert.deepEqual([nova.situacao, nova.pix], ['em_analise', null], 'depois do envio a lista vem nova, sem QR para não pagar de novo');
       await assert.rejects(m.enviarComprovante(3, { arquivo: PNG, data_pagamento: '2026-12-27' }), { status: 409, message: /já está em análise/ });
     });
 
@@ -123,6 +127,29 @@ test('mensalidade: ponte com o controle central', async (t) => {
     m.esquecer();
     await new Promise((ok) => sv.close(ok));
   }
+});
+
+test('QR do Pix: chave no formato do banco, valor da fatura e código verificador', async () => {
+  const { chavePix, pixDaFatura } = require('../src/pix');
+  for (const [tipo, chave, certo] of [
+    ['Telefone', '(17) 90000-0000', '+5517900000000'], ['Telefone', '+55 17 90000-0000', '+5517900000000'], ['Telefone', '55 90000-0000', '+5555900000000'],
+    ['CPF', '000.000.001-91', '00000000191'], ['CNPJ', '00.000.000/0001-91', '00000000000191'], ['E-mail', ' Pix@Exemplo.com ', 'pix@exemplo.com'],
+    ['Chave aleatória', '123E4567-e89b-12d3-a456-426614174000', '123e4567-e89b-12d3-a456-426614174000'],
+    ['Telefone', 'pix@exemplo.com', null], ['CPF', '123', null], ['E-mail', '(17) 90000-0000', null], ['Chave aleatória', 'qualquer coisa', null], ['Telefone', '', null],
+  ]) assert.equal(chavePix(tipo, chave), certo, `${tipo} ${chave}`);
+
+  const pix = { tipo: 'Telefone', chave: '(17) 90000-0000', nome: 'Equipe São João & Santana Filhos' };
+  const { codigo, qr } = await pixDaFatura(pix, { valor: 1149.9, numero: 'FOM-2027-01' });
+  const campos = {}; // lê de volta como o app do banco: id, tamanho, valor
+  for (let i = 0; i < codigo.length;) { const n = Number(codigo.slice(i + 2, i + 4)); campos[codigo.slice(i, i + 2)] = codigo.slice(i + 4, i + 4 + n); i += 4 + n; }
+  assert.equal(campos['26'], '0014br.gov.bcb.pix0114+5517900000000');
+  assert.deepEqual([campos['53'], campos['54'], campos['58'], campos['59'], campos['62']], ['986', '1149.90', 'BR', 'EQUIPE SAO JOAO & SANTANA', '0509FOM202701']);
+  let r = 0xffff; // o resto do texto inteiro, com o próprio verificador em bytes, tem que dar zero
+  for (const b of [...Buffer.from(codigo.slice(0, -4)), ...Buffer.from(codigo.slice(-4), 'hex')]) for (let i = 7; i >= 0; i--) { const x = ((r >> 15) ^ (b >> i)) & 1; r = (r << 1) & 0xffff; if (x) r ^= 0x1021; }
+  assert.equal(r, 0);
+  assert.match(Buffer.from(qr.split(',')[1], 'base64').toString(), /^<svg/);
+  assert.equal(await pixDaFatura({ ...pix, chave: '123' }, { valor: 10, numero: 'x' }), null, 'chave que não serve: a tela fica com os dados para digitar');
+  assert.equal(await pixDaFatura(pix, { valor: 0, numero: 'x' }), null);
 });
 
 test('Configurações › Financeiro: conectar pelo painel', { skip: pular }, async () => {

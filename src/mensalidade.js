@@ -17,6 +17,7 @@
 //   Situações da fatura: em_aberto, vencida, em_analise (comprovante enviado, falta a equipe conferir) e paga.
 //   Quem confirma ou recusa o comprovante é a equipe Fomito, no controle. Aqui o restaurante só envia.
 const { falhar, texto } = require('./util');
+const { pixDaFatura } = require('./pix');
 
 const CONTROLE = 'https://gestao-system.neorq.com.br';
 
@@ -126,6 +127,8 @@ async function buscar(chave) {
   const j = await lerJson(resp);
   if (!j) falhar(503, FORA_DO_AR);
   const dados = limpar(j);
+  /* O QR do Pix (26/12) nasce aqui, com o valor de cada fatura a pagar */
+  for (const f of dados.faturas) f.pix = ['em_aberto', 'vencida'].includes(f.situacao) ? await pixDaFatura(dados.pix, f) : null;
   guardada = { em: Date.now(), dados };
   return dados;
 }
