@@ -10,8 +10,10 @@
        e uma faixa no topo de todas as páginas, até o restaurante informar o pagamento.
      • Pagar: dados do Pix (chave, nome da conta, valor). "Já paguei": comprovante OBRIGATÓRIO → "Em análise" até a
        equipe Fomito confirmar no controle central (aí vira "Paga"). Recusa volta com o motivo.
-   Quem vê: o administrador e quem tem "Ver a mensalidade do Fomito" (mensalidade.ver, 17/12) no perfil. Sem
-   CONTROLE_URL/CONTROLE_CHAVE no servidor, nada aparece.
+   Quem vê: o administrador e quem tem "Ver a mensalidade do Fomito" (mensalidade.ver, 17/12) no perfil. Sem a
+   chave do restaurante, nada aparece.
+   Conectar (26/12): Configurações › Financeiro, só para o administrador. Cola a chave criada no neorq Controle, o servidor
+   testa e o campinho aparece na hora. A chave não volta para a tela.
    As faturas vêm de GET /api/mensalidade (src/mensalidade.js, que busca no controle central).
    A página não tem <section> no index.html (as seções de lá seguem o catálogo de permissões): é criada aqui.
    Protótipo aprovado pelo dono: /mnt/project-files/mensalidade-painel/.
@@ -405,6 +407,72 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $(".sobreposicao[data-mens]")) fecharJanelaMens(); });
+
+/* ---------- Configurações › Financeiro: conectar (só o administrador) ---------- */
+let conexaoMens = null; // { conectada, origem, fim, nome, em, erro } | null (carregando)
+const conectarMens = { chave: "", erro: "", trocando: false, enviando: false };
+function abaConectarMens() {
+  const c = conexaoMens;
+  if (!c) return `<div class="card painel-card mens-conectar"><p class="suave">${conectarMens.erro ? `${escMens(conectarMens.erro)} <button class="btn btn--contorno btn--sm" data-mens-conexao>Tentar de novo</button>` : "Carregando..."}</p></div>`;
+  const campo = () => `
+    <form class="campo" id="mensConectar" novalidate>
+      <label for="mensChave">Chave do restaurante</label>
+      <div class="busca-tel-painel">
+        <input id="mensChave" class="input num" value="${escMens(conectarMens.chave)}" placeholder="fmt_..." maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" ${conectarMens.erro ? 'aria-invalid="true" aria-describedby="mensChaveErro"' : ""}>
+        <button class="btn btn--primario" ${conectarMens.enviando ? "disabled" : ""}>${conectarMens.enviando ? "Testando..." : "Conectar"}</button>
+      </div>
+      ${conectarMens.erro ? `<p class="mens-conectar__erro" id="mensChaveErro" role="alert">${escMens(conectarMens.erro)}</p>` : ""}
+    </form>`;
+  const topo = (tag, tom) => `<div class="painel-card__topo"><h3>Conectar financeiro</h3><span class="tag tag--${tom}">${tag}</span></div>`;
+  if (!c.conectada) return `
+    <div class="card painel-card mens-conectar">
+      ${topo("Não conectado", "cinza")}
+      <p class="suave">Liga este sistema ao neorq Controle, para a mensalidade do Fomito aparecer no menu.</p>
+      <ol class="mens-passos">
+        <li><span>No neorq Controle, <b>cadastre o restaurante</b> em Clientes.</span></li>
+        <li><span><b>Copie a chave</b> que aparece ao terminar. Ela só aparece uma vez.</span></li>
+        <li><span><b>Cole aqui</b> e toque em Conectar.</span></li>
+      </ol>
+      ${campo()}
+    </div>`;
+  return `
+    <div class="card painel-card mens-conectar">
+      ${c.erro ? topo("Precisa de atenção", "laranja") : topo("Conectado", "verde")}
+      ${c.erro
+        ? `<p class="mens-conectar__erro">${escMens(c.erro)}</p>`
+        : `<div class="whats-conectado">${icone("check")}<div class="flex-1"><b>${escMens(c.nome || "Restaurante conectado")}</b><div class="pequeno suave">${c.em ? `Conectado em ${horaMens(c.em)}` : "Conectado pelo servidor"} · chave final ${escMens(c.fim)}</div></div></div>
+           <p class="suave">A mensalidade já aparece no menu, abaixo da logo.</p>`}
+      ${c.origem === "servidor" ? "" : conectarMens.trocando || c.erro ? campo() : `<div><button class="btn btn--contorno btn--sm" data-mens-trocar title="Use quando gerar uma chave nova no neorq Controle">Trocar a chave</button></div>`}
+    </div>`;
+}
+/* Redesenha só se a aba ainda está aberta */
+const redesenharConectarMens = () => { if (secaoAtual === "configuracoes" && abaConfig === "financeiro") renderConfiguracoes(); };
+async function carregarConexaoMens() {
+  Object.assign(conectarMens, { chave: "", erro: "", trocando: false });
+  try { conexaoMens = await Fomito.api("GET", "/mensalidade/conexao"); } catch (err) { conexaoMens = null; conectarMens.erro = err.message; }
+  redesenharConectarMens();
+}
+document.addEventListener("input", (e) => { if (e.target.id === "mensChave") conectarMens.chave = e.target.value; });
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("[data-mens-conexao]")) return carregarConexaoMens();
+  if (e.target.closest?.("[data-mens-trocar]")) { conectarMens.trocando = true; redesenharConectarMens(); $("#mensChave")?.focus(); }
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "mensConectar") return;
+  e.preventDefault();
+  if (conectarMens.enviando) return;
+  Object.assign(conectarMens, { enviando: true, erro: "" });
+  redesenharConectarMens();
+  try {
+    conexaoMens = await Fomito.api("POST", "/mensalidade/conexao", { chave: conectarMens.chave.trim() });
+    Object.assign(conectarMens, { chave: "", trocando: false });
+    toast("Financeiro conectado. A mensalidade já aparece no menu.", "check");
+    carregarMensalidade({ forcar: true });
+  } catch (err) { conectarMens.erro = err.message; }
+  conectarMens.enviando = false;
+  redesenharConectarMens();
+  if (conectarMens.erro) $("#mensChave")?.focus();
+});
 
 /* ---------- Início (chamado pelo painel.js depois de abrir a primeira página) ---------- */
 let mensIniciada = false;

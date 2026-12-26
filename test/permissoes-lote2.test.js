@@ -40,6 +40,8 @@ const TABELA = [
   ['GET /usuarios',                                      'nova-admin', 'perfis admin'],
   /* Mensalidade do Fomito (15/12): só o administrador; desde 17/12 também quem tem "mensalidade.ver" (fora do padrão do atendente) */
   ['GET /mensalidade',                                   'nova-admin', 'pode mensalidade.ver'],
+  ['GET /mensalidade/conexao',                           'nova-admin', 'perfis admin'],
+  ['POST /mensalidade/conexao',                          'nova-admin', 'perfis admin'],
   ['POST /mensalidade/faturas/:id/comprovante',          'nova-admin', 'pode mensalidade.ver'],
   ['GET /mensalidade/faturas/:id/comprovante',           'nova-admin', 'pode mensalidade.ver'],
   ['GET /perfis',                                        'nova-admin', 'perfis admin'],
@@ -295,6 +297,7 @@ const NAO_AVISAM = {
   'POST /push/soltar-conta': 'o aparelho deixa de receber os avisos da conta; nenhuma tela mostra',
   'POST /push/sair': 'desliga as notificações deste aparelho; nenhuma tela mostra',
   'POST /push/teste': 'manda o aviso de teste para este aparelho; nada muda',
+  'POST /mensalidade/conexao': 'guarda a chave que liga este sistema ao neorq Controle; quem conectou já vê o resultado',
   'POST /mensalidade/faturas/:id/comprovante': 'manda o comprovante ao controle central da equipe Fomito; nada do restaurante muda',
 };
 /* Avisam por dentro, só quando gravam: o cadastro novo do cliente (entrar numa conta que já existe não avisa) */

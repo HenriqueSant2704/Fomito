@@ -1,5 +1,6 @@
 // Configurações reorganizadas (07/12/2026, pedido do dono; seção 26 do PLANO-CAIXA-E-CONFIGURACOES.md).
-//   • Uma linha de abas: Loja, Pagamentos, Caixas, Mesa, Impressora e som, WhatsApp e Sua marca. Pagamentos só para o
+//   • Uma linha de abas: Loja, Pagamentos, Caixas, Mesa, Impressora e som, WhatsApp, Sua marca e Financeiro. Pagamentos e
+//     Financeiro só para o
 //     administrador (as rotas das formas e do modo da taxa são só dele); as outras com "Configurações". Sem nenhuma aba,
 //     a página não abre. A antiga página "Configurações › Caixa" (seção contas) virou a aba Caixas (links antigos levam lá).
 //   • Um jeito só de salvar (configuracoes.js › planoSalvarConfig): a faixa salva a Entrega (PUT /loja/entrega), o serviço
@@ -39,12 +40,13 @@ const ids = (abas) => abas.map(([id]) => id);
 
 test('abas: uma linha, na ordem de montar a loja, cada uma só para quem pode', () => {
   const admin = carregar({ admin: true });
-  assert.deepEqual(ids(admin.abasConfigVisiveis()), ['loja', 'pagamentos', 'caixas', 'mesa', 'impressao', 'whatsapp', 'marca']);
-  assert.deepEqual(admin.ABAS_CONFIG.map(([, , nome]) => nome), ['Loja', 'Pagamentos', 'Caixas', 'Mesa', 'Impressora e som', 'WhatsApp', 'Sua marca']);
+  assert.deepEqual(ids(admin.abasConfigVisiveis()), ['loja', 'pagamentos', 'caixas', 'mesa', 'impressao', 'whatsapp', 'marca', 'financeiro']);
+  assert.deepEqual(admin.ABAS_CONFIG.map(([, , nome]) => nome), ['Loja', 'Pagamentos', 'Caixas', 'Mesa', 'Impressora e som', 'WhatsApp', 'Sua marca', 'Financeiro']);
   /* Quem tem Configurações e não é administrador: tudo menos Pagamentos (formas e modo da taxa) */
   const config = carregar({ permissoes: ['tela.configuracoes'] });
   assert.deepEqual(ids(config.abasConfigVisiveis()), ['loja', 'caixas', 'mesa', 'impressao', 'whatsapp', 'marca']);
   assert.equal(config.podeAbaConfig('pagamentos'), false);
+  assert.equal(config.podeAbaConfig('financeiro'), false);
   /* Sem Configurações: nenhuma aba (e a página não abre) */
   const sem = carregar({ permissoes: ['tela.pedidos', 'tela.caixas', 'financeiro.gerenciar'] });
   assert.deepEqual(sem.abasConfigVisiveis(), []);

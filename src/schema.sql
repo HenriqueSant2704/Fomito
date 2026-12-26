@@ -582,3 +582,13 @@ CREATE TABLE IF NOT EXISTS push_inscricoes (
 );
 CREATE INDEX IF NOT EXISTS push_inscricoes_tel ON push_inscricoes (telefone) WHERE telefone IS NOT NULL;
 CREATE INDEX IF NOT EXISTS push_inscricoes_usuario ON push_inscricoes (usuario_id) WHERE usuario_id IS NOT NULL;
+
+-- Mensalidade do Fomito (26/12): a chave deste restaurante no neorq Controle, colada pelo administrador em Configurações ›
+-- Financeiro. Uma linha só; nunca volta para a tela. Com CONTROLE_CHAVE no servidor, esta tabela não é usada.
+CREATE TABLE IF NOT EXISTS mensalidade_conexao (
+  id             int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  chave          text NOT NULL,
+  nome           text NOT NULL DEFAULT '',
+  conectado_em   timestamptz NOT NULL DEFAULT now(),
+  conectado_por  text NOT NULL DEFAULT ''
+);

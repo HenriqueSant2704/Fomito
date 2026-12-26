@@ -1520,12 +1520,13 @@ function irAbaConfig(id) {
 function abrirConfiguracoes() {
   acompanharConfig();
   renderConfiguracoes();
+  if (abaConfig === "financeiro") carregarConexaoMens();
   if (!ABAS_COM_CADASTRO.includes(abaConfig)) return;
   const aba = abaConfig;
   carregarBaseFin(true).then(() => { if (secaoAtual === "configuracoes" && abaConfig === aba) renderConfiguracoes(); });
 }
 
-const TELAS_CONFIG = { loja: configLoja, pagamentos: () => abaFormasFin(), caixas: () => abaCaixasCfg(), mesa: () => abaServicoFin(), impressao: configImpressao, whatsapp: configWhatsApp, marca: configMarca };
+const TELAS_CONFIG = { loja: configLoja, pagamentos: () => abaFormasFin(), caixas: () => abaCaixasCfg(), mesa: () => abaServicoFin(), impressao: configImpressao, whatsapp: configWhatsApp, marca: configMarca, financeiro: () => abaConectarMens() };
 function renderConfiguracoes() {
   const visiveis = abasConfigVisiveis().map(([id]) => id);
   if (!visiveis.includes(abaConfig)) abaConfig = visiveis[0];
