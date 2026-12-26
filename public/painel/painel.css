@@ -2645,6 +2645,22 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .pix__cab > div { display: flex; flex-direction: column; gap: 1px; }
 .pix__cab .pix__logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--verde-azulado-claro); color: var(--verde-azulado); flex: none; }
 .pix__cab .pix__logo .ic { width: 22px; height: 22px; }
+.pix__qr { align-items: center; gap: 16px; }
+.pix__qr > div { gap: 6px; align-items: flex-start; }
+.pix__qr .btn { margin-top: 6px; }
+.pix__qr .btn .ic { color: inherit; }
+/* QR Code do Pix (26/12): sempre escuro no branco, para a câmera do banco ler com qualquer cor do restaurante */
+.mens-qr__img { display: block; width: 184px; height: 184px; flex: none; background: white; border: 1px solid var(--borda); border-radius: var(--raio-md); image-rendering: pixelated; }
+.mens-atual__corpo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; }
+.mens-atual__corpo > div, .mens-atual__simples > div { display: grid; gap: 16px; min-width: 0; }
+.mens-atual__corpo .mens-atual__numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mens-atual__corpo .mens-atual__numeros > :first-child { grid-column: 1 / -1; }
+.mens-atual__corpo .mens-passos { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.mens-atual__corpo .mens-passos li { border: 0; padding: 0; align-items: center; }
+.mens-qr { margin: 0; display: grid; justify-items: center; gap: 8px; text-align: center; font-size: 13px; line-height: 1.4; color: var(--texto-suave); }
+.mens-qr b { color: var(--texto); }
+@media (max-width: 640px) { .mens-atual__corpo { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .pix__qr { flex-direction: column; text-align: center; } .pix__qr > div { align-items: center; } .mens-qr__img { width: 210px; height: 210px; } }
 .etapas-pag { display: flex; gap: 8px; font-size: 12px; color: var(--texto-fraco); font-weight: 600; }
 .etapas-pag span { display: flex; align-items: center; gap: 6px; }
 .etapas-pag span::before { content: attr(data-n); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--superficie-2); font-size: 11px; }
