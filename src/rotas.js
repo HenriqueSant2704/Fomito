@@ -722,9 +722,11 @@ r.post('/estoque/compras/nota', exigirPode('tela.estoque'), ok((req) => estoque.
 r.post('/estoque/compras/:id/cancelar', exigirPode('estoque.gerenciar'), grava((req) => estoque.cancelarCompra(req.params.id, req.body || {}, nome(req))));
 
 /* Mensalidade do Fomito (15/12): o administrador e quem tem "Ver a mensalidade do Fomito" no perfil (17/12) vê e paga. As faturas ficam no controle
-   central da equipe Fomito; src/mensalidade.js é a ponte (CONTROLE_URL e CONTROLE_CHAVE no Render). */
+   central da equipe Fomito; src/mensalidade.js é a ponte. A chave entra em Configurações › Financeiro (só o administrador) ou por CONTROLE_CHAVE. */
 const mensalidade = require('./mensalidade');
 r.get('/mensalidade', exigirPode('mensalidade.ver'), ok((req) => mensalidade.obter({ forcar: req.query.atualizar === '1' })));
+r.get('/mensalidade/conexao', admin, ok(() => mensalidade.situacao()));
+r.post('/mensalidade/conexao', admin, ok((req) => mensalidade.conectar(req.body, nome(req))));
 r.post('/mensalidade/faturas/:id/comprovante', exigirPode('mensalidade.ver'), ok((req) => mensalidade.enviarComprovante(req.params.id, req.body || {})));
 r.get('/mensalidade/faturas/:id/comprovante', exigirPode('mensalidade.ver'), ok(async (req, res) => {
   const a = await mensalidade.comprovante(req.params.id);
