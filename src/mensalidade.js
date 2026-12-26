@@ -4,9 +4,11 @@
 //   própria), que cuida de todos os restaurantes. Este arquivo é a ponte: o servidor do painel conversa com o controle e
 //   a tela do painel só conversa com este servidor (o navegador nunca vê a chave).
 //
-//   Variáveis no Render do restaurante (as duas juntas; sem elas o campinho da mensalidade não aparece):
-//     CONTROLE_URL    endereço do controle central, ex.: https://fomito-controle.onrender.com
-//     CONTROLE_CHAVE  a chave secreta DESTE restaurante, gerada no controle (cada restaurante tem a sua)
+//   A chave secreta DESTE restaurante é gerada no controle (cada restaurante tem a sua) e entra por um destes caminhos;
+//   sem ela, o campinho da mensalidade não aparece:
+//     Configurações › Financeiro (26/12)   o administrador cola a chave; ela é testada e fica no banco (mensalidade_conexao)
+//     CONTROLE_CHAVE no servidor           o jeito antigo; quando existe, vale ela e a tela só mostra "Conectado"
+//   CONTROLE_URL (opcional) troca o endereço do controle central.
 //
 //   O que o controle responde (combinado com a conversa do controle, 15/12), sempre com "Authorization: Bearer <chave>":
 //     GET  /api/restaurante/mensalidade                → { restaurante, plano, pix, faturas[] } (mais nova primeiro)
@@ -16,6 +18,8 @@
 //   Quem confirma ou recusa o comprovante é a equipe Fomito, no controle. Aqui o restaurante só envia.
 const { falhar, texto } = require('./util');
 
+const CONTROLE = 'https://gestao-system.neorq.com.br';
+
 const ESPERA_MS = 8000; // o controle fora do ar não pode segurar a tela do restaurante
 const GUARDAR_MS = 5 * 60 * 1000; // a lista fica guardada 5 minutos (o painel pergunta ao abrir e de tempos em tempos)
 const MAX_BYTES = 5 * 1024 * 1024; // comprovante: até 5 MB (a foto já chega diminuída pelo navegador)
@@ -24,21 +28,24 @@ const SITUACOES = ['em_aberto', 'vencida', 'em_analise', 'paga'];
 const FORA_DO_AR = 'Não deu para carregar a mensalidade agora. Tente de novo em alguns minutos.';
 const CHAVE_ERRADA = 'A chave da mensalidade deste sistema não confere. Avise a equipe Fomito.';
 
-const config = () => ({
-  url: String(process.env.CONTROLE_URL || '').trim().replace(/\/+$/, ''),
-  chave: String(process.env.CONTROLE_CHAVE || '').trim(),
-});
-const ligada = () => { const c = config(); return !!(c.url && c.chave); };
+const db = () => require('./db'); // só quando precisa: com a chave no servidor, a ponte não usa o banco
+const url = () => String(process.env.CONTROLE_URL || '').trim().replace(/\/+$/, '') || CONTROLE;
+const chaveDoServidor = () => String(process.env.CONTROLE_CHAVE || '').trim();
+/** A conexão que vale: { chave, origem: 'servidor' | 'painel', nome, em } ou null */
+async function conexao() {
+  if (chaveDoServidor()) return { chave: chaveDoServidor(), origem: 'servidor', nome: null, em: null };
+  const { rows: [r] } = await db().query('SELECT chave, nome, conectado_em FROM mensalidade_conexao WHERE id = 1');
+  return r ? { chave: r.chave, origem: 'painel', nome: r.nome, em: r.conectado_em } : null;
+}
 
 let guardada = null; // { em, dados }
 const esquecer = () => { guardada = null; };
 
 /** Chama o controle com a chave deste restaurante. Erro de rede ou demora → 503 com a mensagem para quem usa. */
-async function chamar(metodo, caminho, corpo) {
-  const { url, chave } = config();
+async function chamar(chave, metodo, caminho, corpo, { chaveErrada = [503, CHAVE_ERRADA] } = {}) {
   let resp;
   try {
-    resp = await fetch(url + caminho, {
+    resp = await fetch(url() + caminho, {
       method: metodo,
       headers: { Authorization: `Bearer ${chave}`, Accept: 'application/json', ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined,
@@ -48,7 +55,7 @@ async function chamar(metodo, caminho, corpo) {
   } catch {
     falhar(503, FORA_DO_AR);
   }
-  if (resp.status === 401 || resp.status === 403) falhar(503, CHAVE_ERRADA);
+  if (resp.status === 401 || resp.status === 403) falhar(...chaveErrada);
   return resp;
 }
 async function lerJson(resp) {
@@ -106,17 +113,47 @@ function limpar(j) {
   };
 }
 
-/** A mensalidade deste restaurante. Sem as variáveis: { ligada: false } (o painel esconde o campinho). */
+/** A mensalidade deste restaurante. Sem a chave: { ligada: false } (o painel esconde o campinho). */
 async function obter({ forcar = false } = {}) {
-  if (!ligada()) return { ligada: false };
   if (!forcar && guardada && Date.now() - guardada.em < GUARDAR_MS) return guardada.dados;
-  const resp = await chamar('GET', '/api/restaurante/mensalidade');
+  const c = await conexao();
+  if (!c) return { ligada: false };
+  return buscar(c.chave);
+}
+async function buscar(chave) {
+  const resp = await chamar(chave, 'GET', '/api/restaurante/mensalidade');
   if (!resp.ok) await falharComoControle(resp);
   const j = await lerJson(resp);
   if (!j) falhar(503, FORA_DO_AR);
   const dados = limpar(j);
   guardada = { em: Date.now(), dados };
   return dados;
+}
+
+/* ---------- Configurações › Financeiro: conectar pelo painel (só o administrador) ----------
+   A chave nunca volta para a tela: só os 4 últimos caracteres. Não há "desconectar" de propósito: quem usa o painel é o
+   restaurante, e a cobrança continuaria existindo no controle. Trocar por outra chave que funcione, pode. */
+const FORMATO = /^fmt_[0-9a-f]{48}$/;
+async function situacao() {
+  const c = await conexao();
+  if (!c) return { conectada: false };
+  const r = { conectada: true, origem: c.origem, fim: c.chave.slice(-4), nome: c.nome, em: c.em, erro: null };
+  try { r.nome = (await obter()).restaurante.nome || r.nome; } catch (err) { r.erro = err.message; }
+  return r;
+}
+async function conectar(corpo, por) {
+  if (chaveDoServidor()) falhar(409, 'Este sistema já está conectado pelo servidor.');
+  const chave = String(corpo?.chave ?? '').trim();
+  if (!chave) falhar(400, 'Cole a chave do restaurante.');
+  if (!FORMATO.test(chave)) falhar(400, 'Esta chave não está completa. Copie de novo no neorq Controle: ela começa com fmt_.');
+  const resp = await chamar(chave, 'GET', '/api/restaurante/mensalidade', undefined, { chaveErrada: [400, 'O neorq Controle não reconheceu esta chave. Confira se copiou a mais nova deste restaurante.'] });
+  if (!resp.ok) await falharComoControle(resp);
+  const j = await lerJson(resp);
+  if (!j?.restaurante) falhar(503, FORA_DO_AR);
+  await db().query(`INSERT INTO mensalidade_conexao (id, chave, nome, conectado_por) VALUES (1, $1, $2, $3)
+    ON CONFLICT (id) DO UPDATE SET chave = $1, nome = $2, conectado_por = $3, conectado_em = now()`, [chave, texto(j.restaurante.nome, 80), texto(por, 80)]);
+  esquecer();
+  return situacao();
 }
 
 const idDa = (id) => {
@@ -127,7 +164,7 @@ const idDa = (id) => {
 
 /** "Já paguei": manda o comprovante (foto ou PDF, data URL) ao controle. A fatura fica "Em análise". */
 async function enviarComprovante(id, corpo) {
-  if (!ligada()) falhar(404, 'A mensalidade não está ligada neste sistema.');
+  const { chave } = (await conexao()) || falhar(404, 'A mensalidade não está ligada neste sistema.');
   const n = idDa(id);
   const m = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(corpo?.arquivo || ''));
   if (!m) falhar(400, 'Anexe o comprovante do pagamento (foto ou PDF).');
@@ -139,7 +176,7 @@ async function enviarComprovante(id, corpo) {
   if (dados[0] !== TIPOS[tipo][0] || dados[1] !== TIPOS[tipo][1]) falhar(400, 'O arquivo não parece ser o que diz (foto ou PDF).');
   const dataPagamento = dataIso(corpo?.data_pagamento);
   if (!dataPagamento) falhar(400, 'Informe a data do pagamento.');
-  const resp = await chamar('POST', `/api/restaurante/faturas/${n}/comprovante`, {
+  const resp = await chamar(chave, 'POST', `/api/restaurante/faturas/${n}/comprovante`, {
     nome: texto(corpo?.nome, 120) || 'comprovante',
     tipo,
     arquivo_base64: dados.toString('base64'),
@@ -154,8 +191,8 @@ async function enviarComprovante(id, corpo) {
 
 /** O comprovante enviado (para o restaurante ver de novo). Devolve { tipo, dados }. */
 async function comprovante(id) {
-  if (!ligada()) falhar(404, 'A mensalidade não está ligada neste sistema.');
-  const resp = await chamar('GET', `/api/restaurante/faturas/${idDa(id)}/comprovante`);
+  const { chave } = (await conexao()) || falhar(404, 'A mensalidade não está ligada neste sistema.');
+  const resp = await chamar(chave, 'GET', `/api/restaurante/faturas/${idDa(id)}/comprovante`);
   if (!resp.ok) await falharComoControle(resp);
   const tipo = String(resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!TIPOS[tipo]) falhar(404, 'Comprovante não encontrado.');
@@ -164,4 +201,4 @@ async function comprovante(id) {
   return { tipo, dados };
 }
 
-module.exports = { ligada, obter, enviarComprovante, comprovante, esquecer, MAX_BYTES };
+module.exports = { obter, situacao, conectar, enviarComprovante, comprovante, esquecer, MAX_BYTES };
