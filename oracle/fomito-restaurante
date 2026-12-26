@@ -83,10 +83,6 @@ parar)
 valer)
   pronto; END=$(ler URL_PUBLICA); END=${END#https://}
   [ -n "$END" ] || { echo "Falta ligar: sudo fomito-restaurante ligar $N ENDERECO"; exit 1; }
-  if [ -z "$(ler CONTROLE_CHAVE)" ]; then
-    K=; until [ ${#K} -ge 16 ]; do read -rsp 'Cole o CONTROLE_CHAVE do Render e de Enter: ' K < /dev/tty; K=${K//[[:space:]]/}; echo " chegaram ${#K} letras"; done
-    por CONTROLE_CHAVE "$K"
-  fi
   F=$(sed -n 's/^\(gestao-system\.[^ ]*\) {.*/\1/p' /etc/caddy/Caddyfile | tail -1) # o neorq Controle
   [ -n "$F" ] || F=$(sed -n 's/^\(\(financeiro\.\|mensalidades-\)[^ ]*\) {.*/\1/p' /etc/caddy/Caddyfile | tail -1)
   if [ -n "$F" ]; then # o financeiro mora nesta maquina: fala com ele por dentro
@@ -94,10 +90,11 @@ valer)
   fi
   tirar WHATSAPP_SIMULAR; tirar PUSH_SIMULAR
   subir "$END"
-  # a chave da mensalidade: 401 e 403 = chave errada
-  R=$(printf 'header = "Authorization: Bearer %s"\n' "$(ler CONTROLE_CHAVE)" | curl -s -m 10 -o /dev/null -w '%{http_code}' -K - "$(ler CONTROLE_URL)/api/restaurante/mensalidade") || true
-  case $R in 401|403) echo 'ATENCAO: a chave da mensalidade nao confere. O resto esta no ar.'; tirar CONTROLE_CHAVE ;; esac
+  # a chave da mensalidade e colada no painel (Configuracoes, aba Financeiro). Se ela esta aqui, como no 3 Irmaos: 401 e 403 = chave errada
+  [ -z "$(ler CONTROLE_CHAVE)" ] || R=$(printf 'header = "Authorization: Bearer %s"\n' "$(ler CONTROLE_CHAVE)" | curl -s -m 10 -o /dev/null -w '%{http_code}' -K - "$(ler CONTROLE_URL)/api/restaurante/mensalidade") || true
+  case ${R:-} in 401|403) echo 'ATENCAO: a chave da mensalidade nao confere. O resto esta no ar.'; tirar CONTROLE_CHAVE ;; esac
   echo "$N VALENDO EM https://$END"
+  [ -n "$(ler CONTROLE_CHAVE)" ] || echo 'Falta a mensalidade: no painel dele, Configuracoes, aba Financeiro, cole a chave do neorq Controle.'
   ;;
 *) ajuda ;;
 esac

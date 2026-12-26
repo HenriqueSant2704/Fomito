@@ -514,10 +514,10 @@ function mostrarChave(r, chave, nova) {
   <p style="margin:8px 0">Esta é a chave que liga o sistema deste cliente ao Controle. <b>Ela só aparece agora</b>: copie e guarde.</p>
   <div class="chave" id="chaveTxt">${esc(chave)}</div>
   <button class="btn pri" id="copiarChave" style="margin-top:10px">${svg('copiar')}Copiar a chave</button>
-  ${fom ? `<p style="margin:16px 0 4px"><b>Onde colocar</b>, na configuração do sistema do restaurante:</p>
-  <ol class="passos"><li><code>CONTROLE_URL</code> com o valor <code>${esc(location.origin)}</code></li><li><code>CONTROLE_CHAVE</code> com a chave acima</li><li>Reinicie o sistema do restaurante. A página Mensalidade dele passa a mostrar as faturas.</li></ol>`
+  ${fom ? `<p style="margin:16px 0 4px"><b>Onde colar</b>, no painel do restaurante:</p>
+  <ol class="passos"><li>Entre como administrador e abra <b>Configurações</b>.</li><li>Na aba <b>Financeiro</b>, cole a chave.</li><li>Toque em <b>Conectar</b>. A mensalidade aparece no menu dele na hora.</li></ol>`
     : `<p class="suave" style="margin-top:14px">Quem cuida do ${esc(sisDe(r).nome)} põe esta chave na configuração dele. Com ela, o sistema mostra as faturas ao cliente e recebe os comprovantes.</p>`}
-  ${nova ? '' : `<div class="aviso vm">${svg('alerta')}<span>Se havia uma chave antiga, ela já parou de funcionar. Troque na configuração do sistema do cliente.</span></div>`}
+  ${nova ? '' : `<div class="aviso vm">${svg('alerta')}<span>Se havia uma chave antiga, ela já parou de funcionar. ${fom ? 'Cole a nova no painel do restaurante. Se ele foi ligado direto no servidor, como o 3 Irmãos, a troca é lá.' : 'Troque na configuração do sistema do cliente.'}</span></div>`}
   <div class="pe"><button class="btn" data-fechar>Já copiei</button></div>`);
 }
 function zoom(id) { const f = acharF(id); abrir(`${cab('Comprovante', esc(f.r.nome) + ' · ' + nomeRef(f.referencia))}<div class="zoom" style="max-width:620px;margin:10px auto 0">${f.comprovante_tipo === 'application/pdf' ? `<a class="btn" href="/api/faturas/${f.id}/comprovante" target="_blank" rel="noopener">Abrir o PDF</a>` : `<img src="/api/faturas/${f.id}/comprovante" alt="Comprovante">`}</div>`, true); }

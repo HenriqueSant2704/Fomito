@@ -44,12 +44,17 @@ Dia da troca, com a loja fechada:
 1. Render: criar a variável `MUDOU_PARA=https://<endereço>` (precisa da versão da `main` com `src/mudou.js`). O servidor antigo solta o banco e o WhatsApp e só leva para o endereço novo, inclusive o QR das mesas.
 2. fomito-sistema: `sudo fomito-restaurante parar <nome>`.
 3. fomito-banco: `copiar-banco.sh` com `@@MODO@@` = `valer`. Recusa se o endereço antigo ainda não leva ao novo. Apaga a cópia do ensaio e marca o banco como valendo: depois disso ele não aceita outra cópia por cima.
-4. fomito-sistema: `sudo fomito-restaurante valer <nome>`. Pede o `CONTROLE_CHAVE` do Render.
+4. fomito-sistema: `sudo fomito-restaurante valer <nome>`.
+5. No painel do restaurante, como administrador: Configurações › Financeiro, colar a chave que o neorq Controle mostrou ao cadastrar. A Mensalidade aparece na hora.
 
 Depois da troca, todos entram de novo com a mesma senha e ligam de novo as notificações, porque o endereço mudou.
 Voltar sem perder o que vendeu no Oracle:
 1. fomito-sistema: `sudo fomito-restaurante parar <nome>`.
 2. fomito-banco: colar `voltar-banco.sh` com `@@NOME@@` e `@@LOJA@@`. Guarda o que está no Neon em `/var/lib/postgresql/neon_<nome>_<data>.dump`, leva tudo do Oracle de uma vez (se falhar, o Neon fica como estava) e compara as tabelas. A sessão do WhatsApp vai junto.
 3. Render: apagar `MUDOU_PARA`.
+
+Trocar o `fomito-restaurante` pela versão nova (ele não se troca sozinho), na fomito-sistema:
+
+    sudo -H -u fomito git -C /opt/fomito/teste fetch -q origin sistema-real && sudo -H -u fomito git -C /opt/fomito/teste show FETCH_HEAD:oracle/fomito-restaurante | sudo install -m 755 /dev/stdin /usr/local/sbin/fomito-restaurante
 
 O Teste e o financeiro continuam os dois com o usuário `fomito`.
