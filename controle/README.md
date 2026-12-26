@@ -27,7 +27,7 @@ O mês escolhido no Início é o mesmo do Dinheiro. As cores são as três da lo
 3. A página **Mensalidade** do painel do restaurante pede ao controle as faturas daquele restaurante e envia o comprovante para cá.
    Quem pede é o servidor do restaurante, nunca o navegador. Cada chave só enxerga as faturas do próprio restaurante.
 
-Endereços que o restaurante usa (cabeçalho `Authorization: Bearer <chave>`). `/api/cliente/...` responde igual e é o que os próximos sistemas devem usar; `/api/restaurante/...` **não pode mudar**, porque os restaurantes no ar dependem dele:
+Endereços que o restaurante usa (cabeçalho `Authorization: Bearer <chave>`). `/api/cliente/...` responde igual e serve para sistemas com um servidor por cliente; o sistema que atende vários clientes (SocietyClub) usa `/api/sistema/...`, em [docs/ligacao-sistemas.md](docs/ligacao-sistemas.md); `/api/restaurante/...` **não pode mudar**, porque os restaurantes no ar dependem dele:
 
 | Pedido | O que faz |
 |---|---|

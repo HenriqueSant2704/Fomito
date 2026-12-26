@@ -5,8 +5,10 @@ const ESPERA_MS = 5000;
 
 const config = (codigo) => {
   const c = String(codigo).toUpperCase().replace(/[^A-Z0-9]/g, '_'), v = (k) => String(process.env[`${c}_${k}`] || '').trim();
-  return { url: v('URL').replace(/\/+$/, ''), chave: v('CHAVE') };
+  return { url: v('URL').replace(/\/+$/, ''), chave: v('CHAVE'), entrada: v('CHAVE_ENTRADA') };
 };
+/** Sentido contrário: a chave com que o outro sistema pede a mensalidade dos clientes dele (<CODIGO>_CHAVE_ENTRADA). Curta demais não vale */
+const chaveEntrada = (codigo) => { const c = config(codigo).entrada; return c.length >= 32 ? c : null; };
 const ligado = (codigo) => { const c = config(codigo); return !!(c.url && c.chave); };
 
 /** Erro para mostrar na tela. "certeza" = o outro sistema respondeu que NÃO fez; sem ela, pode ter feito e a resposta se perdeu */
@@ -50,7 +52,7 @@ const id = (v) => encodeURIComponent(v);
 const comCliente = async (p) => { const j = await p, c = cliente(j.cliente); if (!c.id) throw new ErroLigacao(502, 'O outro sistema respondeu de um jeito inesperado. Tente de novo.'); return { cliente: c, primeiro_acesso: acesso(j.primeiro_acesso) }; };
 
 module.exports = {
-  ligado, ErroLigacao,
+  ligado, chaveEntrada, ErroLigacao,
   listar: async (s) => { const j = await chamar(s, 'GET', '/clientes'); return (Array.isArray(j.clientes) ? j.clientes : []).map(cliente).filter((c) => c.id); },
   criar: (s, d) => comCliente(chamar(s, 'POST', '/clientes', d)),
   ligarReferencia: (s, ext, referencia) => comCliente(chamar(s, 'PUT', `/clientes/${id(ext)}/referencia`, { referencia })),
