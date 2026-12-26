@@ -23,6 +23,8 @@ app.use(cookieParser());
 app.get('/saude', (req, res) => res.json({ ok: true }));
 /* Sistemas dos clientes (com a chave deles). /api/restaurante é o endereço que o Fomito já usa: não mudar */
 app.use(['/api/restaurante', '/api/cliente'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./restaurante-api').router);
+/* Sistema que atende vários clientes (SocietyClub): chave do sistema e o número do cliente no caminho */
+app.use('/api/sistema', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./restaurante-api').sistema);
 /* Tela do controle (com login) */
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./equipe-api').router);
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));

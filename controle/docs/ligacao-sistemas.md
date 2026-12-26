@@ -24,6 +24,23 @@ Cliente: `{ id, referencia, nome, cidade, situacao: "ativo"|"suspenso", link, cr
 
 Erros: `{ erro, campo? }` com 401 (chave), 404, 409 (endereço, e-mail ou referência em uso; `nova-senha` sem administrador ativo), 422 (campo inválido) e 503 (sem chave configurada). O texto de `erro` aparece na tela do Controle: escreva para uma pessoa ler.
 
+## Sentido contrário: a mensalidade dentro do outro sistema
+
+O cliente vê e paga a mensalidade da neorq dentro do sistema dele. Quem pede é o servidor desse sistema, em `/api/sistema`, com `Authorization: Bearer <chave>`. Essa chave é outra: `<CODIGO>_CHAVE_ENTRADA` no Controle (32 letras ou mais). Não reaproveite a `<CODIGO>_CHAVE`.
+
+`:referencia` é o número do cliente no Controle. O sistema tira esse número de quem está logado, nunca do que o navegador manda.
+
+| Pedido | Resposta |
+|---|---|
+| `GET /clientes/:referencia/mensalidade` | `{ cliente, plano, pix, faturas }`, o mesmo de `/api/restaurante/mensalidade` com `cliente` no lugar de `restaurante` |
+| `POST /clientes/:referencia/faturas/:id/comprovante` `{ nome, tipo, arquivo_base64, data_pagamento, observacao }` | A fatura, já `em_analise` |
+| `GET /clientes/:referencia/faturas/:id/comprovante` | O arquivo |
+
+- A chave só alcança os clientes daquele sistema, e a fatura precisa ser daquele cliente. Fora disso, 404.
+- Erros `{ erro }`: 400 (arquivo ou data), 401 (chave), 404, 409 (já em análise ou já paga), 413 (mais de 8 MB) e 503 (nenhuma chave configurada).
+- `pix.tipo` é Telefone, CPF, CNPJ, E-mail ou Chave aleatória; `pix.chave` vai como foi digitada, com ou sem máscara, e pode estar vazia.
+- SocietyClub, no servidor: ele lê a chave de `/etc/societyclub/chave-controle` e chama `http://127.0.0.1:3002/api/sistema`.
+
 ## Quando a resposta se perde
 
 Se o outro sistema recusou, nada fica cadastrado no Controle. Se a resposta não chegou, o cliente fica no Controle sem ligação e a tela avisa; "Criar no ..." repete com a mesma `referencia` e encontra o que já foi criado, sem duplicar.

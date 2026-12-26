@@ -1,12 +1,15 @@
 /* O que o sistema de cada cliente (restaurante do Fomito ou de outro sistema da neorq) pode pedir ao controle.
    Ele se identifica com a chave secreta dele (cabeçalho "Authorization: Bearer <chave>")
-   e só enxerga as próprias faturas. Combinado com a página Mensalidade do painel. */
+   e só enxerga as próprias faturas. Combinado com a página Mensalidade do painel.
+   Um sistema que atende vários clientes no mesmo servidor (SocietyClub) usa /api/sistema: uma chave do sistema
+   e o número do cliente no caminho. As rotas de fatura são as mesmas nos dois jeitos. */
 const crypto = require('crypto');
 const express = require('express');
 const db = require('./banco');
 const regras = require('./regras');
+const ligacao = require('./ligacao');
 
-const r = express.Router();
+const r = express.Router(); // mensalidade e faturas de req.restaurante, já identificado
 const LIMITE = 8 * 1024 * 1024; // 8 MB por comprovante
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 /* Primeiros bytes de cada tipo: o arquivo precisa ser mesmo uma foto ou um PDF (não basta dizer que é) */
@@ -20,17 +23,47 @@ function novaChave(codigo = 'fomito') {
   return { chave, hash: hashDaChave(chave), fim: chave.slice(-4) };
 }
 
+const chaveEnviada = (req) => /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '')?.[1];
+const CLIENTE = 'SELECT r.*, s.nome AS sistema, s.prefixo FROM restaurantes r JOIN sistemas s ON s.id = r.sistema_id';
+
 /* Descobre o restaurante pela chave */
-r.use(async (req, res, next) => {
+const router = express.Router();
+router.use(async (req, res, next) => {
   try {
-    const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
-    if (!m) return res.status(401).json({ erro: 'Chave do restaurante não enviada.' });
-    const { rows } = await db.query('SELECT r.*, s.nome AS sistema, s.prefixo FROM restaurantes r JOIN sistemas s ON s.id = r.sistema_id WHERE r.chave_hash = $1', [hashDaChave(m[1])]);
+    const chave = chaveEnviada(req);
+    if (!chave) return res.status(401).json({ erro: 'Chave do restaurante não enviada.' });
+    const { rows } = await db.query(`${CLIENTE} WHERE r.chave_hash = $1`, [hashDaChave(chave)]);
     if (!rows[0]) return res.status(401).json({ erro: 'Chave do restaurante inválida.' });
-    req.restaurante = rows[0];
+    req.restaurante = rows[0]; req.rotulo = 'restaurante';
+    next();
+  } catch (e) { next(e); }
+}, r);
+
+/* Descobre o sistema pela chave e o cliente pelo número. Cliente de outro sistema responde como se não existisse */
+const sistema = express.Router();
+sistema.use(async (req, res, next) => {
+  try {
+    const { rows } = await db.query('SELECT id, codigo FROM sistemas');
+    const comChave = rows.filter((s) => ligacao.chaveEntrada(s.codigo));
+    if (!comChave.length) return res.status(503).json({ erro: 'A chave desta ligação ainda não foi configurada no Controle.' });
+    const chave = chaveEnviada(req);
+    if (!chave) return res.status(401).json({ erro: 'Chave do sistema não enviada.' });
+    const hash = Buffer.from(hashDaChave(chave));
+    req.sistema = comChave.find((s) => crypto.timingSafeEqual(hash, Buffer.from(hashDaChave(ligacao.chaveEntrada(s.codigo)))));
+    if (!req.sistema) return res.status(401).json({ erro: 'Chave do sistema inválida.' });
     next();
   } catch (e) { next(e); }
 });
+sistema.use('/clientes/:referencia', async (req, res, next) => {
+  try {
+    const { rows } = /^[1-9]\d{0,8}$/.test(req.params.referencia)
+      ? await db.query(`${CLIENTE} WHERE r.id = $1 AND r.sistema_id = $2`, [req.params.referencia, req.sistema.id]) : { rows: [] };
+    if (!rows[0]) return res.status(404).json({ erro: 'Cliente não encontrado.' });
+    req.restaurante = rows[0]; req.rotulo = 'cliente';
+    next();
+  } catch (e) { next(e); }
+}, r);
+sistema.use((req, res) => res.status(404).json({ erro: 'Endereço não encontrado.' }));
 
 const COLUNAS = `id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
   confirmado_em, recusa_motivo, comprovante_nome, comprovante_tipo`;
@@ -47,7 +80,7 @@ r.get('/mensalidade', async (req, res, next) => {
     const naPromo = fim && mesAtual <= fim;
     res.json({
       /* Cancelado (17/12): o painel do restaurante mostra "Cancelado" no campinho; vencidas que ficaram continuam para pagar */
-      restaurante: { nome: rest.nome, cancelado: !rest.ativo, cancelado_em: rest.ativo ? null : rest.cancelado_em },
+      [req.rotulo]: { nome: rest.nome, cancelado: !rest.ativo, cancelado_em: rest.ativo ? null : rest.cancelado_em },
       plano: {
         nome: rest.sistema, valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: regras.diaDo(rest, rg),
         promocao: naPromo ? { valor: rest.promo_valor, meses: rest.promo_meses, ate: fim, valor_depois: rest.valor } : null,
@@ -100,4 +133,4 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { router: r, novaChave, hashDaChave, TIPOS, confere, LIMITE };
+module.exports = { router, sistema, novaChave, hashDaChave, TIPOS, confere, LIMITE };
